@@ -272,7 +272,13 @@
         revenue: pnl.revenue.total,
         costs: pnl.costs.total,
         net: pnl.net,
-        count: rows.length
+        count: rows.length,
+        // per-category detail, so a printed statement needs no extra pass
+        sale: pnl.revenue.sale,
+        huskSell: pnl.revenue.huskSell,
+        oilcakeSell: pnl.revenue.oilcakeSell,
+        huskBuy: pnl.costs.huskBuy,
+        expense: pnl.costs.expense
       });
     }
     return out;
@@ -313,6 +319,122 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Monthly statement
+   * ------------------------------------------------------------------ */
+
+  /** 'YYYY-MM-DD' -> 'YYYY-MM' */
+  function monthKeyOf(iso) {
+    return typeof iso === 'string' ? iso.slice(0, 7) : '';
+  }
+
+  /** 'YYYY-MM' -> { from, to } covering the whole month */
+  function monthKeyBounds(key) {
+    return monthBounds(key + '-01');
+  }
+
+  var MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June',
+                    'July', 'August', 'September', 'October', 'November', 'December'];
+
+  /** 'YYYY-MM' -> 'December 2026' */
+  function monthLabelLong(key) {
+    var y = key.slice(0, 4);
+    var m = parseInt(key.slice(5, 7), 10);
+    return MONTH_LONG[m - 1] + ' ' + y;
+  }
+
+  function shiftMonthKey(key, delta) {
+    var y = parseInt(key.slice(0, 4), 10);
+    var m = parseInt(key.slice(5, 7), 10) - 1 + delta;
+    y += Math.floor(m / 12);
+    m = ((m % 12) + 12) % 12;
+    return y + '-' + pad2(m + 1);
+  }
+
+  /** All 'YYYY-MM' keys that contain at least one entry, newest first. */
+  function monthsWithData(entries) {
+    var seen = {};
+    for (var i = 0; i < entries.length; i++) {
+      seen[monthKeyOf(entries[i].date)] = true;
+    }
+    return Object.keys(seen).sort().reverse();
+  }
+
+  /**
+   * Everything needed to render or print one month:
+   * per-category totals, expense split by type, day-by-day rows, and a few
+   * figures a person actually asks about ("how many days did we run?").
+   */
+  function monthlyReport(entries, key) {
+    var bounds = monthKeyBounds(key);
+    var inMonth = filterByRange(entries, bounds.from, bounds.to);
+    var pnl = computePnl(inMonth);
+
+    var series = dailySeries(inMonth, bounds.from, bounds.to, 31);
+    var days = series.filter(function (d) { return d.count > 0; });
+
+    var bestDay = null;
+    var worstDay = null;
+    for (var i = 0; i < days.length; i++) {
+      if (!bestDay || days[i].net > bestDay.net) bestDay = days[i];
+      if (!worstDay || days[i].net < worstDay.net) worstDay = days[i];
+    }
+
+    var daysWorked = days.length;
+    var avgNet = daysWorked > 0 ? Math.round(pnl.net / daysWorked) : 0;
+
+    return {
+      monthKey: key,
+      label: monthLabelLong(key),
+      from: bounds.from,
+      to: bounds.to,
+      pnl: pnl,
+      days: days,
+      daysWorked: daysWorked,
+      bestDay: bestDay,
+      worstDay: worstDay,
+      avgNetPerWorkedDay: avgNet,
+      isEmpty: inMonth.length === 0
+    };
+  }
+
+  /**
+   * CSV shaped like the printed statement: one row per day, then a totals
+   * row. Useful for an accountant who works in a spreadsheet.
+   */
+  function monthlyReportCsv(report) {
+    var header = ['Date', 'Sales', 'Husk sold', 'Oil cake sold',
+                  'Husk bought', 'Expenses', 'Net'];
+    var lines = [header.map(csvCell).join(',')];
+
+    for (var i = 0; i < report.days.length; i++) {
+      var d = report.days[i];
+      lines.push([
+        d.date,
+        (d.sale / 100).toFixed(2),
+        (d.huskSell / 100).toFixed(2),
+        (d.oilcakeSell / 100).toFixed(2),
+        (d.huskBuy / 100).toFixed(2),
+        (d.expense / 100).toFixed(2),
+        (d.net / 100).toFixed(2)
+      ].map(csvCell).join(','));
+    }
+
+    // Totals row
+    var p = report.pnl;
+    lines.push([
+      'TOTAL',
+      (p.revenue.sale / 100).toFixed(2),
+      (p.revenue.huskSell / 100).toFixed(2),
+      (p.revenue.oilcakeSell / 100).toFixed(2),
+      (p.costs.huskBuy / 100).toFixed(2),
+      (p.costs.expense / 100).toFixed(2),
+      (p.net / 100).toFixed(2)
+    ].map(csvCell).join(','));
+
+    return lines.join('\r\n');
+  }
+
+  /* ------------------------------------------------------------------ *
    * Export surface
    * ------------------------------------------------------------------ */
 
@@ -337,7 +459,15 @@
     boundsOf: boundsOf,
     computePnl: computePnl,
     dailySeries: dailySeries,
-    toCsv: toCsv
+    toCsv: toCsv,
+
+    monthKeyOf: monthKeyOf,
+    monthKeyBounds: monthKeyBounds,
+    monthLabelLong: monthLabelLong,
+    shiftMonthKey: shiftMonthKey,
+    monthsWithData: monthsWithData,
+    monthlyReport: monthlyReport,
+    monthlyReportCsv: monthlyReportCsv
   };
 
   root.RiceMillCalc = api;

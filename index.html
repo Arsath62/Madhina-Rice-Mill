@@ -132,6 +132,71 @@
     </div>
   </section>
 
+  <!-- ================= MONTHLY STATEMENT ================= -->
+  <section class="card statement" aria-labelledby="statement-heading">
+    <div class="card-head no-print">
+      <h2 id="statement-heading">Monthly statement</h2>
+      <div class="statement-actions">
+        <button type="button" class="btn btn-ghost btn-small" id="btn-month-csv" title="Download this month as a spreadsheet">
+          <span aria-hidden="true">&#8681;</span> CSV
+        </button>
+        <button type="button" class="btn btn-ghost btn-small" id="btn-print">
+          <span aria-hidden="true">&#128424;</span> Print / PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- month switcher -->
+    <div class="month-nav no-print">
+      <button type="button" class="icon-btn icon-btn--dark" id="btn-prev-month" aria-label="Previous month">&#8249;</button>
+      <div class="month-nav-label">
+        <span id="statement-month">&nbsp;</span>
+        <select id="month-select" class="month-select" aria-label="Choose month"></select>
+      </div>
+      <button type="button" class="icon-btn icon-btn--dark" id="btn-next-month" aria-label="Next month">&#8250;</button>
+    </div>
+
+    <!-- the printable document -->
+    <div class="statement-doc" id="statement-doc">
+      <header class="doc-head">
+        <div>
+          <h3 class="doc-title">Madhina Rice Mill</h3>
+          <p class="doc-sub">Monthly Profit &amp; Loss Statement</p>
+        </div>
+        <div class="doc-meta">
+          <p class="doc-month" id="doc-month">&nbsp;</p>
+          <p class="doc-range" id="doc-range">&nbsp;</p>
+        </div>
+      </header>
+
+      <div class="doc-summary" id="doc-summary"></div>
+
+      <table class="doc-table" id="doc-day-table">
+        <caption class="sr-only">Day by day records for the month</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col" class="num">Sales</th>
+            <th scope="col" class="num">Husk sold</th>
+            <th scope="col" class="num">Oil cake</th>
+            <th scope="col" class="num">Husk bought</th>
+            <th scope="col" class="num">Expenses</th>
+            <th scope="col" class="num">Net</th>
+          </tr>
+        </thead>
+        <tbody id="doc-days"></tbody>
+        <tfoot id="doc-totals"></tfoot>
+      </table>
+
+      <div class="doc-breakdown" id="doc-breakdown"></div>
+
+      <footer class="doc-foot">
+        <p class="doc-note">All amounts in Indian Rupees. Records kept on a single device; figures are as entered.</p>
+        <p class="doc-sign">Signature: ______________________</p>
+      </footer>
+    </div>
+  </section>
+
   <!-- ================= ENTRIES ================= -->
   <section class="card" aria-labelledby="entries-heading">
     <div class="card-head">

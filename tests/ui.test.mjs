@@ -244,6 +244,70 @@ check('corrupt storage does not white-screen the app', () => {
   assert.equal(bad.window.document.querySelector('#today-net').textContent, '\u2014');
 });
 
+console.log('\n--- Monthly statement ---');
+
+check('statement renders a summary and a day table', () => {
+  const months = window.RiceMillCalc.monthsWithData(validEntries);
+  assert.ok(months.length > 0, 'no months derived from entries');
+  const cells = $$('#doc-summary .sum-cell');
+  assert.equal(cells.length, 6, 'expected 6 summary cells');
+  assert.ok($('#doc-days').children.length > 0, 'no day rows rendered');
+  cells.forEach((c) => assert.ok(!/NaN|undefined/.test(c.textContent), 'bad summary cell'));
+});
+
+check('statement day rows never contain NaN', () => {
+  $$('#doc-days tr').forEach((tr) => {
+    assert.ok(!/NaN|undefined/.test(tr.textContent), 'bad row: ' + tr.textContent);
+  });
+});
+
+check('statement totals row matches the monthly P&L', () => {
+  const key = $('#month-select').value;
+  const report = window.RiceMillCalc.monthlyReport(validEntries, key);
+  const foot = $('#doc-totals tr');
+  assert.ok(foot, 'no totals row');
+  const expected = window.RiceMillCalc.formatPaise(report.pnl.net);
+  assert.ok(foot.textContent.includes('TOTAL'), 'missing TOTAL label');
+  assert.ok(foot.textContent.includes(expected),
+    'net ' + expected + ' not found in ' + foot.textContent);
+});
+
+check('month navigation moves to the previous month', () => {
+  const before = $('#statement-month').textContent;
+  $('#btn-prev-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const after = $('#statement-month').textContent;
+  assert.notEqual(before, after, 'month label did not change');
+  $('#btn-next-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#statement-month').textContent, before, 'should return to start month');
+});
+
+check('empty month shows a friendly message, not a broken table', () => {
+  // the arrows can walk back into months that have no records at all
+  const startMonth = $('#month-select').value;
+  for (let i = 0; i < 10; i++) {
+    $('#btn-prev-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.ok($('#doc-days').textContent.includes('No records'),
+    'expected empty-month message, got: ' + $('#doc-days').textContent);
+  assert.ok($('#doc-totals').textContent.includes('TOTAL'),
+    'totals row should still render for an empty month');
+
+  // returning to a month with data restores the rows
+  $('#month-select').value = startMonth;
+  $('#month-select').dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok($('#doc-days').children.length > 0, 'did not return to a data month');
+});
+
+check('month CSV export is well formed', () => {
+  const key = window.RiceMillCalc.monthsWithData(validEntries)[0];
+  const report = window.RiceMillCalc.monthlyReport(validEntries, key);
+  const csv = window.RiceMillCalc.monthlyReportCsv(report);
+  const lines = csv.split('\r\n');
+  assert.ok(lines[0].startsWith('Date,Sales'));
+  assert.ok(lines[lines.length - 1].startsWith('TOTAL'));
+  lines.forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in month csv: ' + l));
+});
+
 console.log('\n--- Chart & CSV ---');
 
 check('chart renders a bar per day', () => {

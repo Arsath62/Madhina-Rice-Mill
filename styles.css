@@ -872,3 +872,253 @@ input[type="date"]:focus, input[type="text"]:focus {
   .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
   .net-value, .pnl-net { color: #000 !important; }
 }
+
+/* ==================================================================
+   Monthly statement
+   ================================================================== */
+
+.btn-small { min-height: 40px; padding: 0 14px; font-size: .8125rem; }
+
+.statement-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.month-nav {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 14px;
+}
+
+.icon-btn--dark {
+  background: var(--paper); color: var(--ink-700);
+  border: 1.5px solid var(--line); border-radius: 12px;
+  font-size: 1.375rem; font-weight: 700; line-height: 1;
+  justify-content: center; padding: 0; min-width: 46px; min-height: 46px;
+  transition: background-color .18s var(--ease), transform .18s var(--ease);
+}
+
+.icon-btn--dark:hover { background: #e9eeea; }
+.icon-btn--dark:active { transform: scale(.94); }
+.icon-btn--dark:disabled { opacity: .35; cursor: not-allowed; }
+
+.month-nav-label { text-align: center; flex: 1 1 auto; min-width: 0; }
+
+#statement-month {
+  display: block; font-size: 1rem; font-weight: 800;
+  color: var(--green-800); letter-spacing: -.01em;
+}
+
+.month-select {
+  margin-top: 2px; border: 0; background: transparent;
+  font-family: inherit; font-size: .75rem; font-weight: 600;
+  color: var(--ink-500); text-align: center; cursor: pointer;
+  max-width: 100%; text-align-last: center;
+}
+
+.month-select:focus-visible { outline: 2px solid var(--gold-400); }
+
+/* ---- the document itself ---- */
+
+.statement-doc {
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 16px; background: #fff;
+}
+
+.doc-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px; padding-bottom: 11px;
+  border-bottom: 2.5px solid var(--green-700);
+  flex-wrap: wrap;
+}
+
+.doc-title { font-size: 1.0625rem; color: var(--green-800); }
+
+.doc-sub {
+  margin: 2px 0 0; font-size: .6875rem; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500);
+}
+
+.doc-meta { text-align: right; }
+
+.doc-month {
+  margin: 0; font-size: .9375rem; font-weight: 800; color: var(--ink-900);
+}
+
+.doc-range { margin: 2px 0 0; font-size: .6875rem; color: var(--ink-500); }
+
+/* summary strip */
+.doc-summary {
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: 9px;
+  overflow: hidden; margin: 14px 0;
+}
+
+.sum-cell { background: #fff; padding: 9px 11px; }
+
+.sum-cell .sum-label {
+  display: block; font-size: .625rem; font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500);
+}
+
+.sum-cell .sum-value {
+  display: block; margin-top: 1px;
+  font-size: .9375rem; font-weight: 800;
+  font-variant-numeric: tabular-nums; color: var(--ink-900);
+}
+
+.sum-cell.is-in  .sum-value { color: var(--green-600); }
+.sum-cell.is-out .sum-value { color: var(--red-600); }
+
+.sum-cell.is-highlight {
+  background: linear-gradient(180deg, #eefaf3, #fff);
+}
+
+.sum-cell.is-highlight.is-loss {
+  background: linear-gradient(180deg, #fff3f2, #fff);
+}
+
+.sum-cell.is-highlight .sum-value { font-size: 1.0625rem; color: var(--green-800); }
+.sum-cell.is-highlight.is-loss .sum-value { color: var(--red-600); }
+
+/* day table */
+.doc-table {
+  width: 100%; border-collapse: collapse;
+  font-size: .75rem; font-variant-numeric: tabular-nums;
+}
+
+.doc-table th, .doc-table td {
+  padding: 5px 6px; text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.doc-table th {
+  font-size: .625rem; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--ink-500);
+  border-bottom: 1.5px solid var(--ink-300);
+  background: var(--paper);
+}
+
+.doc-table .num { text-align: right; }
+
+.doc-table tbody tr:nth-child(even) { background: #fafbfa; }
+
+.doc-table tbody tr.is-quiet td { color: var(--ink-300); }
+
+.doc-table td.is-loss { color: var(--red-600); font-weight: 700; }
+
+.doc-table tfoot td {
+  font-weight: 800; border-top: 2px solid var(--green-700);
+  border-bottom: 0; background: #eefaf3; color: var(--green-800);
+}
+
+.doc-table tfoot td.net-negative { color: var(--red-600); }
+
+.doc-empty {
+  margin: 0; padding: 22px 10px; text-align: center;
+  font-size: .875rem; color: var(--ink-300); font-style: italic;
+}
+
+/* expense split under the table */
+.doc-breakdown {
+  margin-top: 14px; padding-top: 11px;
+  border-top: 1px dashed var(--line);
+}
+
+.doc-breakdown h4 {
+  margin: 0 0 6px; font-size: .625rem; font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--ink-500);
+}
+
+.doc-breakdown ul {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 5px 14px;
+}
+
+.doc-breakdown li {
+  font-size: .75rem; color: var(--ink-700);
+  display: flex; gap: 6px;
+}
+
+.doc-breakdown li b {
+  font-variant-numeric: tabular-nums; color: var(--ink-900);
+}
+
+.doc-foot {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  gap: 16px; margin-top: 16px; padding-top: 10px;
+  border-top: 1px solid var(--line); flex-wrap: wrap;
+}
+
+.doc-note { margin: 0; font-size: .625rem; color: var(--ink-300); max-width: 34ch; }
+
+.doc-sign { margin: 0; font-size: .6875rem; color: var(--ink-500); }
+
+@media (min-width: 560px) {
+  .doc-summary { grid-template-columns: repeat(3, 1fr); }
+  .doc-table { font-size: .8125rem; }
+}
+
+/* ---- Printing the statement ---- */
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+
+  /* hide the interactive app entirely */
+  .app-header, .fab, .toast, .quick-grid, .btn-add, .range-tabs,
+  .custom-range, .modal, #btn-export, #btn-settings,
+  #today-heading, .today-card, .entry-list, #entries-heading,
+  .no-print, .month-nav, #chart, .sub-heading,
+  .card[aria-labelledby="report-heading"],
+  .card[aria-labelledby="quick-heading"],
+  .card[aria-labelledby="entries-heading"] { display: none !important; }
+
+  /* only the statement card remains, borderless */
+  body { background: #fff; padding: 0; font-size: 11pt; }
+
+  main { padding: 0; max-width: none; display: block; }
+
+  .card.statement {
+    border: 0; box-shadow: none; padding: 0;
+    animation: none; break-inside: auto;
+  }
+
+  .statement-doc {
+    border: 0; border-radius: 0; padding: 0; background: #fff;
+  }
+
+  .doc-title { font-size: 17pt; }
+  .doc-sub { font-size: 8pt; }
+  .doc-month { font-size: 13pt; }
+  .doc-range { font-size: 8pt; }
+
+  .doc-head { border-bottom: 2.5pt solid #0b4429; }
+
+  .doc-summary {
+    gap: 0; border: 1pt solid #999; border-radius: 0;
+    break-inside: avoid;
+  }
+
+  .sum-cell { border-right: 1pt solid #ddd; padding: 6pt 8pt; }
+
+  .sum-cell .sum-label { font-size: 7pt; }
+  .sum-cell .sum-value { font-size: 11pt; }
+  .sum-cell.is-highlight { background: #f2f7f4 !important; }
+  .sum-cell.is-highlight .sum-value { font-size: 12pt; }
+
+  .doc-table { font-size: 9pt; }
+  .doc-table th, .doc-table td { padding: 3pt 5pt; }
+
+  /* keep the header row on each printed page */
+  .doc-table thead { display: table-header-group; }
+  .doc-table tfoot { display: table-row-group; }
+
+  .doc-table tbody tr:nth-child(even) { background: #fafafa !important; }
+
+  /* never split a row across pages */
+  .doc-table tr { break-inside: avoid; }
+
+  .doc-breakdown { break-inside: avoid; }
+  .doc-foot { break-inside: avoid; margin-top: 14pt; }
+
+  /* force colour to survive print */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

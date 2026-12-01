@@ -219,3 +219,94 @@ test('CSV escapes commas and quotes in notes', () => {
   assert.ok(lines[1].includes('"Bus, auto ""return"""'));
   assert.ok(lines[1].startsWith('2026-12-01,Expense,Travel,250.00,'));
 });
+
+/* ---------------------------------------------------------------- *
+ * Monthly statement
+ * ---------------------------------------------------------------- */
+
+test('month keys shift across year boundaries', () => {
+  assert.equal(calc.shiftMonthKey('2026-12', 1), '2027-01');
+  assert.equal(calc.shiftMonthKey('2026-01', -1), '2025-12');
+  assert.equal(calc.shiftMonthKey('2026-06', 0), '2026-06');
+  assert.equal(calc.shiftMonthKey('2026-06', 13), '2027-07');
+  assert.equal(calc.shiftMonthKey('2026-06', -14), '2025-04');
+});
+
+test('month key labels read naturally', () => {
+  assert.equal(calc.monthLabelLong('2026-12'), 'December 2026');
+  assert.equal(calc.monthLabelLong('2026-01'), 'January 2026');
+  assert.equal(calc.monthKeyOf('2026-12-01'), '2026-12');
+});
+
+test('lists only months that actually contain records, newest first', () => {
+  const months = calc.monthsWithData([
+    { date: '2026-10-04' }, { date: '2026-12-01' },
+    { date: '2026-10-30' }, { date: '2025-01-15' }
+  ]);
+  assert.deepEqual(months, ['2026-12', '2026-10', '2025-01']);
+});
+
+test('monthly report totals only that month', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'sale', paise: R(1000) },
+    { date: '2026-12-31', type: 'sale', paise: R(2000) },
+    { date: '2027-01-01', type: 'sale', paise: R(9999) },  // next month
+    { date: '2026-11-30', type: 'sale', paise: R(7777) }   // prior month
+  ];
+  const rep = calc.monthlyReport(entries, '2026-12');
+  assert.equal(rep.pnl.revenue.total, R(3000));
+  assert.equal(rep.from, '2026-12-01');
+  assert.equal(rep.to, '2026-12-31');
+  assert.equal(rep.label, 'December 2026');
+});
+
+test('monthly report counts worked days and averages per worked day', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'sale', paise: R(1000) },
+    { date: '2026-12-02', type: 'sale', paise: R(1000) },
+    { date: '2026-12-03', type: 'sale', paise: R(2000) },
+    { date: '2026-12-05', type: 'expense', paise: R(200), expenseType: 'Travel' }
+  ];
+  const rep = calc.monthlyReport(entries, '2026-12');
+  // 4 distinct days have records
+  assert.equal(rep.daysWorked, 4);
+  assert.equal(rep.pnl.net, R(3800));
+  // 3800 / 4 worked days = 950
+  assert.equal(rep.avgNetPerWorkedDay, R(950));
+});
+
+test('monthly report finds the best and worst day', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'sale', paise: R(1000) },
+    { date: '2026-12-02', type: 'sale', paise: R(5000) },
+    { date: '2026-12-03', type: 'expense', paise: R(800), expenseType: 'Mechanic' }
+  ];
+  const rep = calc.monthlyReport(entries, '2026-12');
+  assert.equal(rep.bestDay.date, '2026-12-02');
+  assert.equal(rep.bestDay.net, R(5000));
+  assert.equal(rep.worstDay.date, '2026-12-03');
+  assert.equal(rep.worstDay.net, -R(800));
+});
+
+test('an empty month is reported as empty, with no NaN', () => {
+  const rep = calc.monthlyReport([], '2026-12');
+  assert.equal(rep.isEmpty, true);
+  assert.equal(rep.daysWorked, 0);
+  assert.equal(rep.avgNetPerWorkedDay, 0);
+  assert.equal(rep.bestDay, null);
+  assert.equal(rep.pnl.net, 0);
+});
+
+test('monthly CSV has one row per day plus totals', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'sale', paise: R(1000) },
+    { date: '2026-12-01', type: 'husk-buy', paise: R(200) },
+    { date: '2026-12-02', type: 'oilcake-sell', paise: R(300) }
+  ];
+  const rep = calc.monthlyReport(entries, '2026-12');
+  const lines = calc.monthlyReportCsv(rep).split('\r\n');
+  assert.equal(lines[0], 'Date,Sales,Husk sold,Oil cake sold,Husk bought,Expenses,Net');
+  assert.equal(lines.length, rep.days.length + 2); // header + days + total
+  assert.ok(lines[1].startsWith('2026-12-01,1000.00,0.00,0.00,200.00,0.00,800.00'));
+  assert.ok(lines[lines.length - 1].startsWith('TOTAL,1000.00,0.00,300.00,200.00,0.00,1100.00'));
+});

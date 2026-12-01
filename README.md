@@ -34,6 +34,34 @@ Net     = Revenue - Costs
 Report periods: Today, Yesterday, This month, Last month, last 7 days, All
 time, or any custom From/To dates.
 
+## Two views of the numbers
+
+### 1. On the phone (daily)
+
+The main screen: today's profit/loss in large type, the P&L for whatever
+period is tapped, a day-by-day bar chart, and the list of records.
+
+### 2. On paper (monthly statement)
+
+A separate **Monthly statement** section, designed to be printed or saved as
+PDF and handed to an accountant or kept in a folder:
+
+- Month switcher (arrows or dropdown; shows only months that have data).
+- Summary strip: revenue, costs, net, **days worked**, **average per worked
+  day**, record count.
+- One row per day with all five categories as separate columns, then a
+  **TOTAL** row.
+- Expenses broken down by kind (Electricity, Mechanic, Service, Travel).
+- A signature line and a note that figures are as entered.
+- **Print / PDF** button, or **CSV** for the same month as a spreadsheet.
+
+The print stylesheet hides every interactive control (buttons, tabs, charts,
+the add form) and prints only the statement, on A4 with a repeating header
+row and no row split across pages.
+
+**To print:** open the app, scroll to Monthly statement, choose the month,
+tap *Print / PDF*. On Android/Chrome use "Save as PDF" to keep a copy.
+
 ### Why the numbers are exactly right
 
 All amounts are stored as **integer paise** (1 rupee = 100 paise) and only
@@ -90,8 +118,8 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `index.html` | Markup and layout skeleton. |
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
-| `tests/calc.test.mjs` | Unit tests for the money engine. |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI. |
+| `tests/calc.test.mjs` | Unit tests for the money engine (27 tests). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (30 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM
@@ -128,3 +156,7 @@ or a negative/non-numeric amount are dropped rather than corrupting the P&L.
 - No multi-user separation or login (by design — it would add friction).
 - Long histories are capped in the list (200 rows) and chart (31 days) for
   speed on older phones; CSV export always contains everything.
+- The printed statement always covers a **whole calendar month**, not an
+  arbitrary date range. Use the CSV export if you need a custom period.
+- "Average per day" divides net profit by days that actually had records,
+  not by calendar days, so closed days do not drag the average down.

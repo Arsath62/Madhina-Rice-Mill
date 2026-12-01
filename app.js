@@ -29,6 +29,7 @@
     customFrom: null,
     customTo: null,
     editingId: null,
+    statementMonth: null,
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     storageOk: true
@@ -491,6 +492,162 @@
   }
 
   /* ================================================================ *
+   * Render: monthly statement (screen view + printed document)
+   * ================================================================ */
+
+  /** Pick the initial month: the newest month with data, else this month. */
+  function initialMonthKey() {
+    var months = C.monthsWithData(state.entries);
+    return months.length ? months[0] : C.monthKeyOf(C.todayIso());
+  }
+
+  function shiftStatementMonth(delta) {
+    state.statementMonth = C.shiftMonthKey(state.statementMonth, delta);
+    renderStatement();
+  }
+
+  function renderStatement() {
+    var key = state.statementMonth || initialMonthKey();
+    state.statementMonth = key;
+
+    var report = C.monthlyReport(state.entries, key);
+
+    $('#statement-month').textContent = report.label;
+    $('#doc-month').textContent = report.label;
+    $('#doc-range').textContent = prettyDate(report.from) + ' \u2013 ' + prettyDate(report.to);
+
+    renderMonthSelect(key);
+    renderStatementSummary(report);
+    renderStatementTable(report);
+    renderStatementBreakdown(report);
+  }
+
+  function renderMonthSelect(currentKey) {
+    var select = $('#month-select');
+    if (!select) return;
+
+    var months = C.monthsWithData(state.entries);
+    // Always include the month being viewed, even if it is empty.
+    if (months.indexOf(currentKey) === -1) months.push(currentKey);
+    months.sort().reverse();
+
+    select.textContent = '';
+    months.forEach(function (key) {
+      var opt = el('option', null, C.monthLabelLong(key));
+      opt.value = key;
+      if (key === currentKey) opt.selected = true;
+      select.appendChild(opt);
+    });
+  }
+
+  function renderStatementSummary(report) {
+    var box = $('#doc-summary');
+    box.textContent = '';
+
+    var p = report.pnl;
+
+    function cell(label, value, className) {
+      var node = el('div', 'sum-cell' + (className ? ' ' + className : ''));
+      node.appendChild(el('span', 'sum-label', label));
+      node.appendChild(el('span', 'sum-value', value));
+      return node;
+    }
+
+    box.appendChild(cell('Revenue', formatMoney(p.revenue.total), 'is-in'));
+    box.appendChild(cell('Costs', formatMoney(p.costs.total), 'is-out'));
+    box.appendChild(cell('Net P&L', formatMoney(p.net),
+      'is-highlight' + (p.net < 0 ? ' is-loss' : '')));
+
+    box.appendChild(cell('Days worked', String(report.daysWorked)));
+    box.appendChild(cell('Average per day', formatMoney(report.avgNetPerWorkedDay)));
+    box.appendChild(cell('Records', String(p.count)));
+  }
+
+  function renderStatementTable(report) {
+    var body = $('#doc-days');
+    var foot = $('#doc-totals');
+    body.textContent = '';
+    foot.textContent = '';
+
+    if (report.isEmpty) {
+      var tr = el('tr');
+      var td = el('td', 'doc-empty', 'No records for ' + report.label + '.');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    } else {
+      report.days.forEach(function (day) {
+        var tr = el('tr');
+        if (day.net === 0) tr.className = 'is-quiet';
+
+        tr.appendChild(el('td', null, shortDate(day.date)));
+        tr.appendChild(el('td', 'num', day.sale ? formatMoney(day.sale, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.huskSell ? formatMoney(day.huskSell, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.oilcakeSell ? formatMoney(day.oilcakeSell, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.huskBuy ? formatMoney(day.huskBuy, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.expense ? formatMoney(day.expense, { withSymbol: false }) : '\u2013'));
+
+        var netCell = el('td', 'num' + (day.net < 0 ? ' is-loss' : ''),
+          formatMoney(day.net));
+        tr.appendChild(netCell);
+
+        body.appendChild(tr);
+      });
+    }
+
+    // totals row
+    var p = report.pnl;
+    var ttr = el('tr');
+    ttr.appendChild(el('td', null, 'TOTAL'));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.sale, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.huskSell, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.oilcakeSell, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.costs.huskBuy, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.costs.expense, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num' + (p.net < 0 ? ' net-negative' : ''), formatMoney(p.net)));
+    foot.appendChild(ttr);
+  }
+
+  function renderStatementBreakdown(report) {
+    var box = $('#doc-breakdown');
+    box.textContent = '';
+
+    var byType = report.pnl.costs.byExpenseType;
+    var present = C.EXPENSE_TYPES.filter(function (t) {
+      return byType[t] && byType[t] > 0;
+    });
+    if (!present.length) return;
+
+    box.appendChild(el('h4', null, 'Expenses by kind'));
+    var list = el('ul');
+    present.forEach(function (t) {
+      var li = el('li');
+      li.appendChild(el('span', null, t));
+      li.appendChild(el('b', null, formatMoney(byType[t])));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+
+  function exportMonthCsv() {
+    var key = state.statementMonth || initialMonthKey();
+    var report = C.monthlyReport(state.entries, key);
+    if (report.isEmpty) {
+      toast('No records in ' + report.label, true);
+      return;
+    }
+    download('madhina-rice-mill_statement_' + key + '.csv',
+      '\uFEFF' + C.monthlyReportCsv(report), 'text/csv;charset=utf-8');
+    toast('Statement downloaded');
+  }
+
+  function printStatement() {
+    // Render first so what prints is always what is on screen.
+    renderStatement();
+    window.print();
+  }
+
+  /* ================================================================ *
    * Render: entry list
    * ================================================================ */
 
@@ -567,6 +724,10 @@
     renderToday();
     renderReport();
     renderEntryList();
+    // Keep the statement month valid: if its records were all deleted,
+    // fall back to the newest month that still has data.
+    if (!state.statementMonth) state.statementMonth = initialMonthKey();
+    renderStatement();
   }
 
   /* ================================================================ *
@@ -1041,6 +1202,17 @@
     });
     $('#range-from').addEventListener('change', applyCustomRange);
     $('#range-to').addEventListener('change', applyCustomRange);
+
+    // monthly statement
+    state.statementMonth = initialMonthKey();
+    $('#btn-prev-month').addEventListener('click', function () { shiftStatementMonth(-1); });
+    $('#btn-next-month').addEventListener('click', function () { shiftStatementMonth(1); });
+    $('#month-select').addEventListener('change', function (evt) {
+      state.statementMonth = evt.target.value;
+      renderStatement();
+    });
+    $('#btn-print').addEventListener('click', printStatement);
+    $('#btn-month-csv').addEventListener('click', exportMonthCsv);
 
     // settings actions
     $('#btn-backup').addEventListener('click', backup);
