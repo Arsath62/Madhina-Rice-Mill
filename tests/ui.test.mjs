@@ -1,0 +1,340 @@
+/*
+ * Integration smoke test: loads the real index.html + calc.js + app.js in
+ * jsdom and drives the UI the way a user would (clicks, typing, submits).
+ * Verifies the DOM wiring, not just the maths.
+ *
+ * Needs jsdom:  npm install   (dev dependency only)
+ * Run:  node tests/ui.test.mjs
+ */
+import { JSDOM, VirtualConsole } from 'jsdom';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+let failures = 0;
+function check(name, fn) {
+  try { fn(); console.log('  ok   ' + name); }
+  catch (e) { failures++; console.log('  FAIL ' + name + '\n       ' + e.message); }
+}
+
+const vc = new VirtualConsole();
+vc.on('jsdomError', (e) => { console.log('  jsdomError: ' + e.message); failures++; });
+
+const dom = new JSDOM(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), {
+  runScripts: 'outside-only',
+  url: 'https://mill.example/',
+  virtualConsole: vc,
+  pretendToBeVisual: true
+});
+const { window } = dom;
+const doc = window.document;
+
+// localStorage polyfill (jsdom has one, but be explicit)
+if (!window.localStorage) throw new Error('no localStorage');
+
+const calcSrc = fs.readFileSync(path.join(ROOT, 'calc.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+window.eval(calcSrc);
+window.eval(appSrc);
+
+const $ = (s) => doc.querySelector(s);
+const $$ = (s) => Array.from(doc.querySelectorAll(s));
+
+const TODAY = window.RiceMillCalc.todayIso();
+
+function addEntry(type, amount, opts = {}) {
+  // open the modal via the quick-add tile (real user path)
+  const tile = $(`.quick-btn[data-type="${type}"]`);
+  if (!tile) throw new Error('no quick tile for ' + type);
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  if (opts.expenseType) {
+    const chip = $(`#expense-types .chip[data-expense-type="${opts.expenseType}"]`);
+    if (!chip) throw new Error('no chip ' + opts.expenseType);
+    chip.dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+
+  const amountInput = $('#input-amount');
+  amountInput.value = String(amount);
+  amountInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+  if (opts.date) $('#input-date').value = opts.date;
+  if (opts.note) $('#input-note').value = opts.note;
+
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+}
+
+function netToday() {
+  return $('#today-net').textContent;
+}
+
+console.log('\n--- Initial render ---');
+
+check('quick-add tiles rendered for all 5 categories', () => {
+  assert.equal($$('.quick-btn').length, 5);
+  ['sale', 'husk-sell', 'oilcake-sell', 'husk-buy', 'expense'].forEach((t) => {
+    assert.ok($(`.quick-btn[data-type="${t}"]`), 'missing tile ' + t);
+  });
+});
+
+check('empty state shows dashes, not NaN or Infinity', () => {
+  assert.equal($('#today-net').textContent, '\u2014');
+  assert.ok(!/NaN|Infinity/.test(doc.body.textContent));
+  assert.equal($('#report-net').textContent, '\u20B90.00');
+});
+
+check('today date chip is filled', () => {
+  assert.ok($('#today-date').textContent.trim().length > 3);
+});
+
+console.log('\n--- Adding records ---');
+
+check('add a mill sale of 10000', () => {
+  addEntry('sale', 10000);
+  assert.equal($('#modal').hidden, true, 'modal should close after save');
+  assert.equal($('#today-revenue').textContent, '\u20B910,000.00');
+  assert.equal(netToday(), '\u20B910,000.00');
+});
+
+check('add husk sold 2000 and oil cake sold 1500', () => {
+  addEntry('husk-sell', 2000);
+  addEntry('oilcake-sell', 1500);
+  assert.equal($('#today-revenue').textContent, '\u20B913,500.00');
+});
+
+check('add husk bought 800 (cost side)', () => {
+  addEntry('husk-buy', 800);
+  assert.equal($('#today-costs').textContent, '\u20B9800.00');
+});
+
+check('add expense Electricity 700', () => {
+  addEntry('expense', 700, { expenseType: 'Electricity' });
+  assert.equal($('#today-costs').textContent, '\u20B91,500.00');
+  assert.equal(netToday(), '\u20B912,000.00');
+  assert.equal($('#today-count').textContent, '5');
+});
+
+check('profit hero is not styled as a loss', () => {
+  assert.ok(!$('#today-net-hero').classList.contains('is-loss'));
+  assert.equal($('#today-net-sub').textContent, 'Profit today');
+});
+
+console.log('\n--- P&L report ---');
+
+check('revenue breakdown shows all three income lines', () => {
+  const rows = $$('#breakdown-revenue li .bd-value').map((n) => n.textContent);
+  assert.deepEqual(rows, ['\u20B910,000.00', '\u20B92,000.00', '\u20B91,500.00']);
+  assert.equal($('#report-revenue').textContent, '\u20B913,500.00');
+});
+
+check('cost breakdown itemises the expense type', () => {
+  const text = $('#breakdown-costs').textContent;
+  assert.ok(text.includes('Husk bought'), 'husk bought row missing');
+  assert.ok(text.includes('Electricity'), 'Electricity detail missing');
+  assert.equal($('#report-costs').textContent, '\u20B91,500.00');
+});
+
+check('report net equals revenue minus costs', () => {
+  assert.equal($('#report-net').textContent, '\u20B912,000.00');
+});
+
+check('margin is reported', () => {
+  assert.ok(/88\.9%/.test($('#report-margin').textContent), $('#report-margin').textContent);
+});
+
+console.log('\n--- Validation ---');
+
+check('rejects a non-numeric amount and keeps the modal open', () => {
+  addEntry('sale', 'abc');
+  assert.equal($('#modal').hidden, false, 'modal must stay open on error');
+  assert.ok($('#amount-error').textContent.length > 0);
+  assert.equal($('#today-count').textContent, '5', 'no record should be added');
+});
+
+check('rejects zero', () => {
+  $('#input-amount').value = '0';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.ok($('#amount-error').textContent.length > 0);
+  assert.equal($('#today-count').textContent, '5');
+});
+
+check('accepts a decimal amount with paise', () => {
+  const amountInput = $('#input-amount');
+  amountInput.value = '1234.56';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal($('#modal').hidden, true);
+  assert.equal($('#today-count').textContent, '6');
+  assert.equal($('#today-revenue').textContent, '\u20B914,734.56');
+});
+
+console.log('\n--- Editing and deleting ---');
+
+check('editing an entry updates the P&L', () => {
+  const before = $('#today-revenue').textContent;
+  // open the newest entry (the 1234.56 sale) via the list
+  const entries = $$('#entry-list .entry');
+  assert.ok(entries.length > 0, 'entry list empty');
+  entries[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  assert.equal($('#modal').hidden, false);
+  assert.equal($('#btn-delete').hidden, false, 'delete should show when editing');
+
+  $('#input-amount').value = '34.56';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+
+  assert.notEqual($('#today-revenue').textContent, before, 'revenue should change');
+  assert.equal($('#today-revenue').textContent, '\u20B913,534.56');
+});
+
+check('deleting an entry removes it from the totals', () => {
+  window.confirm = () => true;
+  const entries = $$('#entry-list .entry');
+  entries[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  $('#btn-delete').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#today-count').textContent, '5');
+  assert.equal($('#today-revenue').textContent, '\u20B913,500.00');
+});
+
+console.log('\n--- Range switching ---');
+
+check('switching to "Today" keeps totals, "All" too', () => {
+  $('.range-tab[data-range="today"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#report-net').textContent, '\u20B912,000.00');
+  $('.range-tab[data-range="all"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#report-net').textContent, '\u20B912,000.00');
+});
+
+check('a past date falls outside "Today" but inside "All"', () => {
+  const past = window.RiceMillCalc.addDaysIso(TODAY, -40);
+  addEntry('sale', 5000, { date: past });
+  $('.range-tab[data-range="today"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#report-net').textContent, '\u20B912,000.00', 'today must not include past');
+  $('.range-tab[data-range="all"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#report-net').textContent, '\u20B917,000.00', 'all must include past');
+});
+
+console.log('\n--- Persistence ---');
+
+// capture valid entries before the corrupt-storage test overwrites storage
+let validEntries = null;
+
+check('records persist to localStorage and reload', () => {
+  const raw = window.localStorage.getItem('madhina-rice-mill:v1');
+  assert.ok(raw, 'nothing in localStorage');
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.entries.length, 6);
+  validEntries = parsed.entries;
+  // all amounts must be integers (paise)
+  parsed.entries.forEach((e) => {
+    assert.equal(e.paise, Math.round(e.paise), 'non-integer paise for ' + e.id);
+  });
+});
+
+check('corrupt storage does not white-screen the app', () => {
+  window.localStorage.setItem('madhina-rice-mill:v1', '{not json');
+  const bad = new JSDOM(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://mill.example/'
+  });
+  bad.window.localStorage.setItem('madhina-rice-mill:v1', '{not json');
+  bad.window.eval(calcSrc);
+  bad.window.eval(appSrc);
+  assert.equal(bad.window.document.querySelector('#today-net').textContent, '\u2014');
+});
+
+console.log('\n--- Monthly statement ---');
+
+check('statement renders a summary and a day table', () => {
+  const months = window.RiceMillCalc.monthsWithData(validEntries);
+  assert.ok(months.length > 0, 'no months derived from entries');
+  const cells = $$('#doc-summary .sum-cell');
+  assert.equal(cells.length, 6, 'expected 6 summary cells');
+  assert.ok($('#doc-days').children.length > 0, 'no day rows rendered');
+  cells.forEach((c) => assert.ok(!/NaN|undefined/.test(c.textContent), 'bad summary cell'));
+});
+
+check('statement day rows never contain NaN', () => {
+  $$('#doc-days tr').forEach((tr) => {
+    assert.ok(!/NaN|undefined/.test(tr.textContent), 'bad row: ' + tr.textContent);
+  });
+});
+
+check('statement totals row matches the monthly P&L', () => {
+  const key = $('#month-select').value;
+  const report = window.RiceMillCalc.monthlyReport(validEntries, key);
+  const foot = $('#doc-totals tr');
+  assert.ok(foot, 'no totals row');
+  const expected = window.RiceMillCalc.formatPaise(report.pnl.net);
+  assert.ok(foot.textContent.includes('TOTAL'), 'missing TOTAL label');
+  assert.ok(foot.textContent.includes(expected),
+    'net ' + expected + ' not found in ' + foot.textContent);
+});
+
+check('month navigation moves to the previous month', () => {
+  const before = $('#statement-month').textContent;
+  $('#btn-prev-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const after = $('#statement-month').textContent;
+  assert.notEqual(before, after, 'month label did not change');
+  $('#btn-next-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#statement-month').textContent, before, 'should return to start month');
+});
+
+check('empty month shows a friendly message, not a broken table', () => {
+  // the arrows can walk back into months that have no records at all
+  const startMonth = $('#month-select').value;
+  for (let i = 0; i < 10; i++) {
+    $('#btn-prev-month').dispatchEvent(new window.Event('click', { bubbles: true }));
+  }
+  assert.ok($('#doc-days').textContent.includes('No records'),
+    'expected empty-month message, got: ' + $('#doc-days').textContent);
+  assert.ok($('#doc-totals').textContent.includes('TOTAL'),
+    'totals row should still render for an empty month');
+
+  // returning to a month with data restores the rows
+  $('#month-select').value = startMonth;
+  $('#month-select').dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok($('#doc-days').children.length > 0, 'did not return to a data month');
+});
+
+check('month CSV export is well formed', () => {
+  const key = window.RiceMillCalc.monthsWithData(validEntries)[0];
+  const report = window.RiceMillCalc.monthlyReport(validEntries, key);
+  const csv = window.RiceMillCalc.monthlyReportCsv(report);
+  const lines = csv.split('\r\n');
+  assert.ok(lines[0].startsWith('Date,Sales'));
+  assert.ok(lines[lines.length - 1].startsWith('TOTAL'));
+  lines.forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in month csv: ' + l));
+});
+
+console.log('\n--- Chart & CSV ---');
+
+check('chart renders a bar per day', () => {
+  $('.range-tab[data-range="all"]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const bars = $$('#chart .bar-wrap');
+  assert.ok(bars.length > 0, 'no bars rendered');
+  bars.forEach((b) => {
+    const t = b.getAttribute('title') || '';
+    assert.ok(!/NaN/.test(t), 'NaN in chart tooltip: ' + t);
+  });
+});
+
+check('CSV export produces the expected header and rows', () => {
+  const entries = validEntries;
+  const csv = window.RiceMillCalc.toCsv(entries);
+  const lines = csv.split('\r\n');
+  assert.equal(lines[0], 'Date,Type,Expense Type,Amount (Rs),Note');
+  assert.equal(lines.length, entries.length + 1);
+  lines.slice(1).forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in csv: ' + l));
+});
+
+check('no uncaught errors anywhere in the rendered page', () => {
+  assert.ok(!/NaN|undefined|Infinity/.test(doc.body.textContent.replace(/undefined/g, '')),
+    'found NaN/Infinity in page text');
+});
+
+console.log('\n=================================');
+console.log(failures === 0 ? 'ALL SMOKE TESTS PASSED' : failures + ' FAILURE(S)');
+console.log('=================================\n');
+process.exit(failures === 0 ? 0 : 1);

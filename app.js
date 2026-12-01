@@ -1,0 +1,1258 @@
+/*
+ * Madhina Rice Mill - app logic
+ * -----------------------------
+ * All money maths lives in calc.js (tested). This file only does:
+ *   storage, DOM rendering, and event wiring.
+ *
+ * DATA MODEL - one entry is:
+ *   { id: string, date: 'YYYY-MM-DD', type: string,
+ *     paise: integer, expenseType?: string, note?: string, createdAt: number }
+ *
+ * Storage: localStorage under one key, so a single JSON read gets everything
+ * and a backup is a single string. If localStorage is unavailable (private
+ * mode, blocked cookies) the app still works in memory and tells the user.
+ */
+(function () {
+  'use strict';
+
+  var C = window.RiceMillCalc;
+  var STORAGE_KEY = 'madhina-rice-mill:v1';
+  var APP_VERSION = 1;
+
+  /* ================================================================ *
+   * State
+   * ================================================================ */
+
+  var state = {
+    entries: [],
+    rangeKey: 'thisMonth',
+    customFrom: null,
+    customTo: null,
+    editingId: null,
+    statementMonth: null,
+    draftType: 'sale',
+    draftExpenseType: 'Electricity',
+    storageOk: true
+  };
+
+  var storageAvailable = (function () {
+    try {
+      var k = '__probe__';
+      window.localStorage.setItem(k, '1');
+      window.localStorage.removeItem(k);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  })();
+
+  /* ================================================================ *
+   * Storage
+   * ================================================================ */
+
+  function loadEntries() {
+    if (!storageAvailable) return [];
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
+      return sanitizeEntries(parsed && parsed.entries);
+    } catch (e) {
+      // Corrupt data must never white-screen the app.
+      console.error('Could not read saved records', e);
+      return [];
+    }
+  }
+
+  /**
+   * Defensive: a restored backup could contain anything. Drop records that
+   * do not have a real date, a known type and a non-negative integer amount,
+   * so one bad row cannot corrupt the P&L.
+   */
+  function sanitizeEntries(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!e || typeof e !== 'object') continue;
+      if (!C.CATEGORY[e.type]) continue;
+      if (!C.isValidIso(e.date)) continue;
+
+      var paise = typeof e.paise === 'number' && isFinite(e.paise)
+        ? Math.round(e.paise)
+        : C.parseAmountToPaise(e.paise);
+      if (paise === null || paise === undefined || paise < 0) continue;
+
+      var item = {
+        id: typeof e.id === 'string' && e.id ? e.id : makeId(),
+        date: e.date,
+        type: e.type,
+        paise: paise,
+        createdAt: typeof e.createdAt === 'number' && isFinite(e.createdAt)
+          ? e.createdAt
+          : Date.now()
+      };
+
+      if (e.type === 'expense') {
+        item.expenseType = C.EXPENSE_TYPES.indexOf(e.expenseType) > -1
+          ? e.expenseType
+          : 'Other';
+      }
+
+      if (typeof e.note === 'string' && e.note.trim()) {
+        item.note = e.note.trim().slice(0, 120);
+      }
+
+      out.push(item);
+    }
+    return out;
+  }
+
+  function saveEntries() {
+    if (!storageAvailable) {
+      state.storageOk = false;
+      return false;
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        version: APP_VERSION,
+        savedAt: new Date().toISOString(),
+        entries: state.entries
+      }));
+      state.storageOk = true;
+      return true;
+    } catch (e) {
+      // Quota exceeded or blocked - warn loudly, do not lose the session.
+      state.storageOk = false;
+      console.error('Could not save records', e);
+      toast('Could not save - device storage is full', true);
+      return false;
+    }
+  }
+
+  function makeId() {
+    return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  /* ================================================================ *
+   * Small DOM helpers
+   * ================================================================ */
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) {
+    return Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function formatMoney(paise, opts) { return C.formatPaise(paise, opts); }
+
+  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  /** '2026-12-01' -> 'Mon, 1 Dec 2026' (no timezone shift: parsed as UTC) */
+  function prettyDate(iso) {
+    if (!C.isValidIso(iso)) return iso;
+    var d = new Date(iso + 'T00:00:00Z');
+    return DAY_NAMES[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' +
+      MONTH_NAMES[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+  }
+
+  /** '2026-12-01' -> '1 Dec' */
+  function shortDate(iso) {
+    if (!C.isValidIso(iso)) return iso;
+    var d = new Date(iso + 'T00:00:00Z');
+    return d.getUTCDate() + ' ' + MONTH_NAMES[d.getUTCMonth()];
+  }
+
+  function relativeDayLabel(iso) {
+    var today = C.todayIso();
+    if (iso === today) return 'Today';
+    if (iso === C.addDaysIso(today, -1)) return 'Yesterday';
+    return null;
+  }
+
+  /* ================================================================ *
+   * Toast
+   * ================================================================ */
+
+  var toastTimer = null;
+
+  function toast(message, isError) {
+    var node = $('#toast');
+    if (!node) return;
+    node.textContent = message;
+    node.classList.toggle('is-error', !!isError);
+    node.hidden = false;
+    // next frame so the transition runs
+    requestAnimationFrame(function () { node.classList.add('is-visible'); });
+
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      node.classList.remove('is-visible');
+      setTimeout(function () {
+        if (!node.classList.contains('is-visible')) node.hidden = true;
+      }, 260);
+    }, isError ? 3600 : 2200);
+  }
+
+  /* ================================================================ *
+   * Ripple effect for buttons
+   * ================================================================ */
+
+  function attachRipple(evt) {
+    var btn = evt.currentTarget;
+    if (!btn || btn.disabled) return;
+
+    var rect = btn.getBoundingClientRect();
+    var size = Math.max(rect.width, rect.height);
+    var x = (evt.clientX || rect.left + rect.width / 2) - rect.left;
+    var y = (evt.clientY || rect.top + rect.height / 2) - rect.top;
+
+    var ripple = el('span', 'ripple');
+    ripple.style.width = ripple.style.height = size + 'px';
+    ripple.style.left = (x - size / 2) + 'px';
+    ripple.style.top = (y - size / 2) + 'px';
+    btn.appendChild(ripple);
+
+    setTimeout(function () {
+      if (ripple.parentNode) ripple.parentNode.removeChild(ripple);
+    }, 620);
+  }
+
+  function addRippleTo(node) {
+    node.addEventListener('pointerdown', attachRipple);
+  }
+
+  /* ================================================================ *
+   * Current report range
+   * ================================================================ */
+
+  function currentRange() {
+    if (state.customFrom && state.customTo) {
+      return { from: state.customFrom, to: state.customTo };
+    }
+    var preset = C.presetRange(state.rangeKey, C.todayIso());
+    if (preset) return preset;
+    // "All": derive from the data, falling back to today so it is never null.
+    var bounds = C.boundsOf(state.entries);
+    return bounds || { from: C.todayIso(), to: C.todayIso() };
+  }
+
+  function rangeEntries() {
+    var r = currentRange();
+    return C.filterByRange(state.entries, r.from, r.to);
+  }
+
+  /* ================================================================ *
+   * Render: today card
+   * ================================================================ */
+
+  function renderToday() {
+    var today = C.todayIso();
+    var entries = state.entries.filter(function (e) { return e.date === today; });
+    var pnl = C.computePnl(entries);
+
+    var hero = $('#today-net-hero');
+    var valueNode = $('#today-net');
+
+    var hasEntries = entries.length > 0;
+    valueNode.textContent = hasEntries ? formatMoney(pnl.net) : '\u2014';
+
+    hero.classList.toggle('is-loss', hasEntries && pnl.net < 0);
+    hero.classList.toggle('is-zero', !hasEntries || pnl.net === 0);
+
+    $('#today-date').textContent = prettyDate(today);
+    $('#today-revenue').textContent = formatMoney(pnl.revenue.total);
+    $('#today-costs').textContent = formatMoney(pnl.costs.total);
+    $('#today-count').textContent = String(entries.length);
+
+    var sub = $('#today-net-sub');
+    if (!hasEntries) {
+      sub.textContent = 'No records yet today';
+    } else if (pnl.net > 0) {
+      sub.textContent = 'Profit today';
+    } else if (pnl.net < 0) {
+      sub.textContent = 'Loss today';
+    } else {
+      sub.textContent = 'Break even today';
+    }
+  }
+
+  /* ================================================================ *
+   * Render: quick add grid
+   * ================================================================ */
+
+  function renderQuickGrid() {
+    var grid = $('#quick-grid');
+    grid.textContent = '';
+
+    C.CATEGORY_ORDER.forEach(function (key) {
+      var cat = C.CATEGORY[key];
+      var isRevenue = cat.kind === 'revenue';
+
+      var btn = el('button', 'quick-btn ' + (isRevenue ? 'is-revenue' : 'is-cost') +
+        (key === 'expense' ? ' span-2' : ''));
+      btn.type = 'button';
+      btn.setAttribute('data-type', key);
+
+      var icon = el('span', 'quick-icon', cat.icon);
+      icon.setAttribute('aria-hidden', 'true');
+
+      var labelWrap = el('span');
+      labelWrap.appendChild(el('span', 'quick-label', cat.short));
+      labelWrap.appendChild(el('span', 'quick-kind', isRevenue ? 'Money in' : 'Money out'));
+
+      btn.appendChild(icon);
+      btn.appendChild(labelWrap);
+
+      btn.addEventListener('click', function () { openModal(key); });
+      addRippleTo(btn);
+      grid.appendChild(btn);
+    });
+  }
+
+  /* ================================================================ *
+   * Render: P&L report
+   * ================================================================ */
+
+  function renderReport() {
+    var r = currentRange();
+    var entries = C.filterByRange(state.entries, r.from, r.to);
+    var pnl = C.computePnl(entries);
+
+    // sync the date inputs to the active range
+    var fromInput = $('#range-from');
+    var toInput = $('#range-to');
+    if (document.activeElement !== fromInput) fromInput.value = r.from;
+    if (document.activeElement !== toInput) toInput.value = r.to;
+
+    // tabs
+    $$('.range-tab').forEach(function (tab) {
+      var active = !state.customFrom && tab.getAttribute('data-range') === state.rangeKey;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    // headline
+    var headline = $('#pnl-headline');
+    $('#report-net').textContent = formatMoney(pnl.net);
+    headline.classList.toggle('is-loss', pnl.net < 0);
+
+    if (pnl.count === 0) {
+      $('#report-margin').textContent = 'No records in this period';
+    } else if (pnl.margin === null) {
+      $('#report-margin').textContent = '';
+    } else {
+      $('#report-margin').textContent =
+        (pnl.net >= 0 ? 'Profit margin ' : 'Loss margin ') +
+        Math.abs(pnl.margin).toFixed(1) + '% of revenue';
+    }
+
+    $('#report-count').textContent = pnl.count + (pnl.count === 1 ? ' record' : ' records');
+
+    // revenue breakdown
+    var revList = $('#breakdown-revenue');
+    revList.textContent = '';
+    addBreakdownRow(revList, 'Rice mill sales', pnl.revenue.sale, true);
+    addBreakdownRow(revList, 'Husk sold', pnl.revenue.huskSell, true);
+    addBreakdownRow(revList, 'Oil cake sold', pnl.revenue.oilcakeSell, true);
+    $('#report-revenue').textContent = formatMoney(pnl.revenue.total);
+
+    // cost breakdown (husk buy, then expenses by type)
+    var costList = $('#breakdown-costs');
+    costList.textContent = '';
+    addBreakdownRow(costList, 'Husk bought', pnl.costs.huskBuy, true);
+    addBreakdownRow(costList, 'Expenses', pnl.costs.expense, true);
+
+    var byType = pnl.costs.byExpenseType;
+    var detailed = C.EXPENSE_TYPES.filter(function (t) {
+      return byType[t] && byType[t] > 0;
+    });
+    if (detailed.length) {
+      var sub = el('ul', 'breakdown');
+      sub.style.marginTop = '2px';
+      sub.style.paddingLeft = '10px';
+      sub.style.borderLeft = '2px solid var(--line)';
+      detailed.forEach(function (t) {
+        addBreakdownRow(sub, t, byType[t], false);
+      });
+      var li = el('li');
+      li.style.border = '0';
+      li.style.padding = '0';
+      li.appendChild(sub);
+      costList.appendChild(li);
+    }
+
+    $('#report-costs').textContent = formatMoney(pnl.costs.total);
+
+    renderChart(entries, r);
+  }
+
+  function addBreakdownRow(list, name, paise, showZero) {
+    if (!showZero && !paise) return;
+    var li = el('li');
+    if (!paise) li.className = 'is-empty';
+
+    var nameNode = el('span', 'bd-name', name);
+    var valueNode = el('span', 'bd-value', formatMoney(paise));
+
+    li.appendChild(nameNode);
+    li.appendChild(valueNode);
+    list.appendChild(li);
+  }
+
+  /* ================================================================ *
+   * Render: daily bar chart (pure CSS bars, no library)
+   * ================================================================ */
+
+  function renderChart(entries, range) {
+    var chart = $('#chart');
+    var empty = $('#chart-empty');
+    chart.textContent = '';
+
+    var series = C.dailySeries(entries, range.from, range.to, 31);
+
+    if (!series.length || entries.length === 0) {
+      chart.appendChild(empty || el('p', 'empty-note', 'No entries in this period yet.'));
+      return;
+    }
+
+    var peak = 0;
+    series.forEach(function (d) {
+      var mag = Math.abs(d.net);
+      if (mag > peak) peak = mag;
+    });
+    if (peak === 0) peak = 1;
+
+    var today = C.todayIso();
+    var hasLoss = series.some(function (d) { return d.net < 0; });
+
+    series.forEach(function (d) {
+      var wrap = el('div', 'bar-wrap' + (d.date === today ? ' is-today' : ''));
+      wrap.title = prettyDate(d.date) + ': ' + formatMoney(d.net, { showPlus: true }) +
+        ' (' + d.count + (d.count === 1 ? ' record' : ' records') + ')';
+
+      var track = el('div', 'bar-track');
+
+      // When the period contains a loss day, split the track around a midline
+      // so losses hang below zero instead of being invisible.
+      var heightPct = Math.max(3, Math.round((Math.abs(d.net) / peak) * 100));
+
+      if (!hasLoss) {
+        var bar = el('div', 'bar');
+        bar.style.height = heightPct + '%';
+        track.appendChild(bar);
+      } else {
+        track.style.flexDirection = 'column';
+        track.style.justifyContent = 'center';
+        track.style.alignItems = 'stretch';
+
+        var top = el('div');
+        top.style.height = '50%';
+        top.style.display = 'flex';
+        top.style.alignItems = 'flex-end';
+
+        var bottom = el('div');
+        bottom.style.height = '50%';
+        bottom.style.display = 'flex';
+        bottom.style.alignItems = 'flex-start';
+
+        var halfPct = Math.max(4, Math.round(heightPct / 2));
+
+        if (d.net >= 0) {
+          var up = el('div', 'bar');
+          up.style.height = halfPct + '%';
+          up.style.width = '100%';
+          top.appendChild(up);
+        } else {
+          var down = el('div', 'bar is-loss');
+          down.style.height = halfPct + '%';
+          down.style.width = '100%';
+          bottom.appendChild(down);
+        }
+
+        track.appendChild(top);
+        track.appendChild(bottom);
+      }
+
+      wrap.appendChild(track);
+      wrap.appendChild(el('span', 'bar-day', shortDate(d.date).split(' ')[0]));
+      chart.appendChild(wrap);
+    });
+
+    // scroll the newest bars into view
+    chart.scrollLeft = chart.scrollWidth;
+  }
+
+  /* ================================================================ *
+   * Render: monthly statement (screen view + printed document)
+   * ================================================================ */
+
+  /** Pick the initial month: the newest month with data, else this month. */
+  function initialMonthKey() {
+    var months = C.monthsWithData(state.entries);
+    return months.length ? months[0] : C.monthKeyOf(C.todayIso());
+  }
+
+  function shiftStatementMonth(delta) {
+    state.statementMonth = C.shiftMonthKey(state.statementMonth, delta);
+    renderStatement();
+  }
+
+  function renderStatement() {
+    var key = state.statementMonth || initialMonthKey();
+    state.statementMonth = key;
+
+    var report = C.monthlyReport(state.entries, key);
+
+    $('#statement-month').textContent = report.label;
+    $('#doc-month').textContent = report.label;
+    $('#doc-range').textContent = prettyDate(report.from) + ' \u2013 ' + prettyDate(report.to);
+
+    renderMonthSelect(key);
+    renderStatementSummary(report);
+    renderStatementTable(report);
+    renderStatementBreakdown(report);
+  }
+
+  function renderMonthSelect(currentKey) {
+    var select = $('#month-select');
+    if (!select) return;
+
+    var months = C.monthsWithData(state.entries);
+    // Always include the month being viewed, even if it is empty.
+    if (months.indexOf(currentKey) === -1) months.push(currentKey);
+    months.sort().reverse();
+
+    select.textContent = '';
+    months.forEach(function (key) {
+      var opt = el('option', null, C.monthLabelLong(key));
+      opt.value = key;
+      if (key === currentKey) opt.selected = true;
+      select.appendChild(opt);
+    });
+  }
+
+  function renderStatementSummary(report) {
+    var box = $('#doc-summary');
+    box.textContent = '';
+
+    var p = report.pnl;
+
+    function cell(label, value, className) {
+      var node = el('div', 'sum-cell' + (className ? ' ' + className : ''));
+      node.appendChild(el('span', 'sum-label', label));
+      node.appendChild(el('span', 'sum-value', value));
+      return node;
+    }
+
+    box.appendChild(cell('Revenue', formatMoney(p.revenue.total), 'is-in'));
+    box.appendChild(cell('Costs', formatMoney(p.costs.total), 'is-out'));
+    box.appendChild(cell('Net P&L', formatMoney(p.net),
+      'is-highlight' + (p.net < 0 ? ' is-loss' : '')));
+
+    box.appendChild(cell('Days worked', String(report.daysWorked)));
+    box.appendChild(cell('Average per day', formatMoney(report.avgNetPerWorkedDay)));
+    box.appendChild(cell('Records', String(p.count)));
+  }
+
+  function renderStatementTable(report) {
+    var body = $('#doc-days');
+    var foot = $('#doc-totals');
+    body.textContent = '';
+    foot.textContent = '';
+
+    if (report.isEmpty) {
+      var tr = el('tr');
+      var td = el('td', 'doc-empty', 'No records for ' + report.label + '.');
+      td.colSpan = 7;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    } else {
+      report.days.forEach(function (day) {
+        var tr = el('tr');
+        if (day.net === 0) tr.className = 'is-quiet';
+
+        tr.appendChild(el('td', null, shortDate(day.date)));
+        tr.appendChild(el('td', 'num', day.sale ? formatMoney(day.sale, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.huskSell ? formatMoney(day.huskSell, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.oilcakeSell ? formatMoney(day.oilcakeSell, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.huskBuy ? formatMoney(day.huskBuy, { withSymbol: false }) : '\u2013'));
+        tr.appendChild(el('td', 'num', day.expense ? formatMoney(day.expense, { withSymbol: false }) : '\u2013'));
+
+        var netCell = el('td', 'num' + (day.net < 0 ? ' is-loss' : ''),
+          formatMoney(day.net));
+        tr.appendChild(netCell);
+
+        body.appendChild(tr);
+      });
+    }
+
+    // totals row
+    var p = report.pnl;
+    var ttr = el('tr');
+    ttr.appendChild(el('td', null, 'TOTAL'));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.sale, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.huskSell, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.oilcakeSell, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.costs.huskBuy, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num', formatMoney(p.costs.expense, { withSymbol: false })));
+    ttr.appendChild(el('td', 'num' + (p.net < 0 ? ' net-negative' : ''), formatMoney(p.net)));
+    foot.appendChild(ttr);
+  }
+
+  function renderStatementBreakdown(report) {
+    var box = $('#doc-breakdown');
+    box.textContent = '';
+
+    var byType = report.pnl.costs.byExpenseType;
+    var present = C.EXPENSE_TYPES.filter(function (t) {
+      return byType[t] && byType[t] > 0;
+    });
+    if (!present.length) return;
+
+    box.appendChild(el('h4', null, 'Expenses by kind'));
+    var list = el('ul');
+    present.forEach(function (t) {
+      var li = el('li');
+      li.appendChild(el('span', null, t));
+      li.appendChild(el('b', null, formatMoney(byType[t])));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+
+  function exportMonthCsv() {
+    var key = state.statementMonth || initialMonthKey();
+    var report = C.monthlyReport(state.entries, key);
+    if (report.isEmpty) {
+      toast('No records in ' + report.label, true);
+      return;
+    }
+    download('madhina-rice-mill_statement_' + key + '.csv',
+      '\uFEFF' + C.monthlyReportCsv(report), 'text/csv;charset=utf-8');
+    toast('Statement downloaded');
+  }
+
+  function printStatement() {
+    // Render first so what prints is always what is on screen.
+    renderStatement();
+    window.print();
+  }
+
+  /* ================================================================ *
+   * Render: entry list
+   * ================================================================ */
+
+  function renderEntryList() {
+    var list = $('#entry-list');
+    list.textContent = '';
+
+    var entries = rangeEntries().slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1; // newest first
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    $('#entries-count').textContent =
+      entries.length + (entries.length === 1 ? ' record' : ' records');
+
+    if (!entries.length) {
+      list.appendChild(el('li', 'list-empty', 'Nothing recorded in this period.'));
+      return;
+    }
+
+    // cap rendering so a huge history stays fast on an old phone
+    var LIMIT = 200;
+    var shown = entries.slice(0, LIMIT);
+
+    shown.forEach(function (entry, index) {
+      var cat = C.CATEGORY[entry.type];
+      var isRevenue = cat.kind === 'revenue';
+
+      var li = el('li');
+      var btn = el('button', 'entry ' + (isRevenue ? 'is-revenue' : 'is-cost'));
+      btn.type = 'button';
+      btn.style.animationDelay = Math.min(index * 18, 220) + 'ms';
+
+      var icon = el('span', 'entry-icon', cat.icon);
+      icon.setAttribute('aria-hidden', 'true');
+
+      var main = el('span', 'entry-main');
+      var name = entry.type === 'expense'
+        ? cat.short + ' \u2013 ' + (entry.expenseType || 'Other')
+        : cat.short;
+      main.appendChild(el('span', 'entry-name', name));
+
+      var metaBits = [];
+      var rel = relativeDayLabel(entry.date);
+      metaBits.push(rel || prettyDate(entry.date));
+      if (entry.note) metaBits.push(entry.note);
+      main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
+
+      var amount = el('span', 'entry-amount',
+        (isRevenue ? '+ ' : '\u2212 ') + formatMoney(entry.paise));
+
+      btn.appendChild(icon);
+      btn.appendChild(main);
+      btn.appendChild(amount);
+      btn.addEventListener('click', function () { openModal(null, entry.id); });
+      addRippleTo(btn);
+
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+
+    if (entries.length > LIMIT) {
+      list.appendChild(el('li', 'list-empty',
+        'Showing ' + LIMIT + ' of ' + entries.length +
+        '. Export to CSV for the full history.'));
+    }
+  }
+
+  /* ================================================================ *
+   * Full refresh
+   * ================================================================ */
+
+  function refresh() {
+    renderToday();
+    renderReport();
+    renderEntryList();
+    // Keep the statement month valid: if its records were all deleted,
+    // fall back to the newest month that still has data.
+    if (!state.statementMonth) state.statementMonth = initialMonthKey();
+    renderStatement();
+  }
+
+  /* ================================================================ *
+   * Add / edit modal
+   * ================================================================ */
+
+  function buildTypeGrid() {
+    var grid = $('#type-grid');
+    grid.textContent = '';
+
+    C.CATEGORY_ORDER.forEach(function (key) {
+      var cat = C.CATEGORY[key];
+      var btn = el('button', 'type-btn');
+      btn.type = 'button';
+      btn.setAttribute('data-type', key);
+
+      var icon = el('span', 'type-icon', cat.icon);
+      icon.setAttribute('aria-hidden', 'true');
+
+      btn.appendChild(icon);
+      btn.appendChild(el('span', null, cat.short));
+      btn.addEventListener('click', function () {
+        state.draftType = key;
+        syncTypeSelection();
+      });
+
+      grid.appendChild(btn);
+    });
+  }
+
+  function syncTypeSelection() {
+    $$('#type-grid .type-btn').forEach(function (btn) {
+      var selected = btn.getAttribute('data-type') === state.draftType;
+      btn.classList.toggle('is-selected', selected);
+      btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+
+    var showExpense = state.draftType === 'expense';
+    $('#expense-type-fieldset').hidden = !showExpense;
+  }
+
+  function buildExpenseChips() {
+    var row = $('#expense-types');
+    row.textContent = '';
+
+    C.EXPENSE_TYPES.forEach(function (type) {
+      var chip = el('button', 'chip', type);
+      chip.type = 'button';
+      chip.setAttribute('data-expense-type', type);
+      chip.setAttribute('role', 'radio');
+      chip.addEventListener('click', function () {
+        state.draftExpenseType = type;
+        syncExpenseSelection();
+      });
+      row.appendChild(chip);
+    });
+    syncExpenseSelection();
+  }
+
+  function syncExpenseSelection() {
+    $$('#expense-types .chip').forEach(function (chip) {
+      var selected = chip.getAttribute('data-expense-type') === state.draftExpenseType;
+      chip.classList.toggle('is-selected', selected);
+      chip.setAttribute('aria-checked', selected ? 'true' : 'false');
+    });
+  }
+
+  function openModal(type, entryId) {
+    state.editingId = entryId || null;
+
+    var amountInput = $('#input-amount');
+    var dateInput = $('#input-date');
+    var noteInput = $('#input-note');
+
+    amountInput.value = '';
+    noteInput.value = '';
+    clearAmountError();
+
+    if (entryId) {
+      var entry = state.entries.filter(function (e) { return e.id === entryId; })[0];
+      if (!entry) { closeModal(); return; }
+
+      state.draftType = entry.type;
+      state.draftExpenseType = entry.expenseType || 'Electricity';
+
+      amountInput.value = (entry.paise / 100).toFixed(2);
+      dateInput.value = entry.date;
+      noteInput.value = entry.note || '';
+
+      $('#modal-title').textContent = 'Edit record';
+      $('#btn-delete').hidden = false;
+      $('#btn-save').textContent = 'Update';
+    } else {
+      state.draftType = type || 'sale';
+      if (state.draftType === 'expense') state.draftExpenseType = 'Electricity';
+
+      dateInput.value = C.todayIso();
+      $('#modal-title').textContent = 'Add record';
+      $('#btn-delete').hidden = true;
+      $('#btn-save').textContent = 'Save';
+    }
+
+    syncTypeSelection();
+    syncExpenseSelection();
+
+    var modal = $('#modal');
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+
+    // focus after the sheet slides in, but not on touch (avoids the
+    // keyboard covering the sheet on small phones)
+    setTimeout(function () {
+      if (window.matchMedia('(min-width: 560px)').matches) amountInput.focus();
+    }, 320);
+  }
+
+  function closeModal() {
+    $('#modal').hidden = true;
+    document.body.style.overflow = '';
+    state.editingId = null;
+  }
+
+  function clearAmountError() {
+    $('#amount-error').textContent = '';
+    $('.amount-wrap').classList.remove('is-invalid');
+  }
+
+  function showAmountError(message) {
+    $('#amount-error').textContent = message;
+    var wrap = $('.amount-wrap');
+    wrap.classList.remove('is-invalid');
+    // restart the shake animation
+    void wrap.offsetWidth;
+    wrap.classList.add('is-invalid');
+    $('#input-amount').focus();
+  }
+
+  function handleSubmit(evt) {
+    evt.preventDefault();
+
+    var rawAmount = $('#input-amount').value;
+    var paise = C.parseAmountToPaise(rawAmount);
+
+    if (paise === null) {
+      showAmountError(rawAmount.trim() === ''
+        ? 'Enter an amount'
+        : 'Use numbers only, e.g. 1250 or 1250.50');
+      return;
+    }
+    if (paise <= 0) {
+      showAmountError('Amount must be more than zero');
+      return;
+    }
+    if (paise > 100000000 * 100) { // ₹10 crore sanity ceiling
+      showAmountError('That amount looks too large');
+      return;
+    }
+
+    var date = $('#input-date').value;
+    if (!C.isValidIso(date)) {
+      toast('Please choose a valid date', true);
+      return;
+    }
+
+    var note = $('#input-note').value.trim().slice(0, 120);
+
+    if (state.editingId) {
+      var target = state.entries.filter(function (e) {
+        return e.id === state.editingId;
+      })[0];
+      if (target) {
+        target.type = state.draftType;
+        target.paise = paise;
+        target.date = date;
+        target.note = note || undefined;
+        if (state.draftType === 'expense') {
+          target.expenseType = state.draftExpenseType;
+        } else {
+          delete target.expenseType;
+        }
+      }
+      saveEntries();
+      toast('Record updated');
+    } else {
+      var entry = {
+        id: makeId(),
+        date: date,
+        type: state.draftType,
+        paise: paise,
+        createdAt: Date.now()
+      };
+      if (state.draftType === 'expense') {
+        entry.expenseType = state.draftExpenseType;
+      }
+      if (note) entry.note = note;
+
+      state.entries.push(entry);
+      saveEntries();
+      toast(C.CATEGORY[state.draftType].short + ' saved');
+    }
+
+    closeModal();
+    refresh();
+    bumpToday();
+
+    if (!state.storageOk) {
+      toast('Saved for now, but this device could not store it', true);
+    }
+  }
+
+  function bumpToday() {
+    var node = $('#today-net');
+    node.classList.remove('bump');
+    void node.offsetWidth;
+    node.classList.add('bump');
+  }
+
+  function handleDelete() {
+    if (!state.editingId) return;
+
+    var entry = state.entries.filter(function (e) { return e.id === state.editingId; })[0];
+    if (!entry) { closeModal(); return; }
+
+    var ok = window.confirm(
+      'Delete this record?\n\n' +
+      C.CATEGORY[entry.type].short +
+      (entry.expenseType ? ' - ' + entry.expenseType : '') +
+      '\n' + formatMoney(entry.paise) + '\n' + prettyDate(entry.date)
+    );
+    if (!ok) return;
+
+    state.entries = state.entries.filter(function (e) {
+      return e.id !== state.editingId;
+    });
+    saveEntries();
+    closeModal();
+    refresh();
+    toast('Record deleted');
+  }
+
+  /* ================================================================ *
+   * Export / backup / restore
+   * ================================================================ */
+
+  function download(filename, content, mime) {
+    var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // revoke a little later so the download reliably starts on iOS
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function timestamp() {
+    var d = new Date();
+    return d.getFullYear() +
+      '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      '_' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+
+  function exportCurrentCsv() {
+    var r = currentRange();
+    var entries = C.filterByRange(state.entries, r.from, r.to);
+    if (!entries.length) {
+      toast('No records in this period', true);
+      return;
+    }
+    download('madhina-rice-mill_' + r.from + '_to_' + r.to + '.csv',
+      '\uFEFF' + C.toCsv(entries), 'text/csv;charset=utf-8');
+    toast('CSV downloaded');
+  }
+
+  function exportAllCsv() {
+    if (!state.entries.length) {
+      toast('No records to export', true);
+      return;
+    }
+    download('madhina-rice-mill_all-records.csv',
+      '\uFEFF' + C.toCsv(state.entries), 'text/csv;charset=utf-8');
+    toast('All records exported');
+  }
+
+  function backup() {
+    if (!state.entries.length) {
+      toast('No records to back up', true);
+      return;
+    }
+    var payload = {
+      app: 'madhina-rice-mill',
+      version: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      entries: state.entries
+    };
+    download('madhina-rice-mill_backup_' + timestamp() + '.json',
+      JSON.stringify(payload, null, 2), 'application/json');
+    toast('Backup downloaded');
+  }
+
+  function restore(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed;
+      try {
+        parsed = JSON.parse(String(reader.result));
+      } catch (e) {
+        toast('That file is not a valid backup', true);
+        return;
+      }
+
+      var incoming = sanitizeEntries(
+        Array.isArray(parsed) ? parsed : parsed && parsed.entries
+      );
+      if (!incoming.length) {
+        toast('No usable records found in that file', true);
+        return;
+      }
+
+      // Merge by id so restoring never silently deletes newer records.
+      var byId = {};
+      state.entries.forEach(function (e) { byId[e.id] = e; });
+      var added = 0;
+      incoming.forEach(function (e) {
+        if (!byId[e.id]) { added++; }
+        byId[e.id] = e;
+      });
+
+      state.entries = Object.keys(byId).map(function (k) { return byId[k]; });
+      saveEntries();
+      refresh();
+      updateStorageStat();
+      toast('Restored ' + added + ' new ' +
+        (added === 1 ? 'record' : 'records') + ', total ' + state.entries.length);
+    };
+    reader.onerror = function () { toast('Could not read that file', true); };
+    reader.readAsText(file);
+  }
+
+  function wipeAll() {
+    if (!state.entries.length) {
+      toast('There is nothing to delete', true);
+      return;
+    }
+    var ok = window.confirm(
+      'Delete ALL ' + state.entries.length + ' records?\n\n' +
+      'This cannot be undone. Download a backup first if you are not sure.'
+    );
+    if (!ok) return;
+
+    var confirmTwice = window.confirm('Really delete everything? This is permanent.');
+    if (!confirmTwice) return;
+
+    state.entries = [];
+    saveEntries();
+    refresh();
+    updateStorageStat();
+    closeSettings();
+    toast('All records deleted');
+  }
+
+  function updateStorageStat() {
+    var node = $('#storage-stat');
+    if (!node) return;
+
+    if (!storageAvailable) {
+      node.textContent = 'Warning: this browser is blocking storage. ' +
+        'Records will disappear when the page closes. Take a backup now.';
+      return;
+    }
+
+    var total = 0;
+    state.entries.forEach(function (e) { total += e.paise; });
+    node.textContent = state.entries.length + ' records saved on this device' +
+      ' \u00B7 last saved ' + new Date().toLocaleTimeString('en-IN');
+  }
+
+  /* ================================================================ *
+   * Settings modal
+   * ================================================================ */
+
+  function openSettings() {
+    updateStorageStat();
+    $('#settings').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeSettings() {
+    $('#settings').hidden = true;
+    document.body.style.overflow = '';
+    $('#input-restore').value = '';
+  }
+
+  /* ================================================================ *
+   * Range controls
+   * ================================================================ */
+
+  function setPreset(key) {
+    state.rangeKey = key;
+    state.customFrom = null;
+    state.customTo = null;
+    refresh();
+  }
+
+  function applyCustomRange() {
+    var from = $('#range-from').value;
+    var to = $('#range-to').value;
+
+    if (!C.isValidIso(from) || !C.isValidIso(to)) return;
+
+    if (from > to) {
+      toast('The From date is after the To date', true);
+      var tmp = from; from = to; to = tmp;
+      $('#range-from').value = from;
+      $('#range-to').value = to;
+    }
+
+    state.customFrom = from;
+    state.customTo = to;
+    refresh();
+  }
+
+  /* ================================================================ *
+   * Wire up
+   * ================================================================ */
+
+  function init() {
+    state.entries = loadEntries();
+
+    // Today's date chip uses the device clock, so the mill's day is correct.
+    $('#today-date').textContent = prettyDate(C.todayIso());
+
+    buildTypeGrid();
+    buildExpenseChips();
+    renderQuickGrid();
+
+    // primary buttons
+    addRippleTo($('#btn-add-today'));
+    addRippleTo($('#fab'));
+    $('#btn-add-today').addEventListener('click', function () { openModal('sale'); });
+    $('#fab').addEventListener('click', function () { openModal('sale'); });
+
+    $('#btn-export').addEventListener('click', exportCurrentCsv);
+    $('#btn-settings').addEventListener('click', openSettings);
+
+    // modal close
+    $$('#modal [data-close]').forEach(function (n) {
+      n.addEventListener('click', closeModal);
+    });
+    $$('#settings [data-close]').forEach(function (n) {
+      n.addEventListener('click', closeSettings);
+    });
+
+    // form
+    $('#entry-form').addEventListener('submit', handleSubmit);
+    $('#btn-delete').addEventListener('click', handleDelete);
+
+    // clear the error as soon as the user starts fixing the amount
+    $('#input-amount').addEventListener('input', function () {
+      if ($('#amount-error').textContent) clearAmountError();
+    });
+
+    // range tabs
+    $$('.range-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        setPreset(tab.getAttribute('data-range'));
+      });
+    });
+    $('#range-from').addEventListener('change', applyCustomRange);
+    $('#range-to').addEventListener('change', applyCustomRange);
+
+    // monthly statement
+    state.statementMonth = initialMonthKey();
+    $('#btn-prev-month').addEventListener('click', function () { shiftStatementMonth(-1); });
+    $('#btn-next-month').addEventListener('click', function () { shiftStatementMonth(1); });
+    $('#month-select').addEventListener('change', function (evt) {
+      state.statementMonth = evt.target.value;
+      renderStatement();
+    });
+    $('#btn-print').addEventListener('click', printStatement);
+    $('#btn-month-csv').addEventListener('click', exportMonthCsv);
+
+    // settings actions
+    $('#btn-backup').addEventListener('click', backup);
+    $('#btn-export-all').addEventListener('click', exportAllCsv);
+    $('#btn-wipe').addEventListener('click', wipeAll);
+    $('#input-restore').addEventListener('change', function (evt) {
+      var file = evt.target.files && evt.target.files[0];
+      if (file) restore(file);
+    });
+
+    // Escape closes whichever sheet is open
+    document.addEventListener('keydown', function (evt) {
+      if (evt.key !== 'Escape') return;
+      if (!$('#modal').hidden) closeModal();
+      else if (!$('#settings').hidden) closeSettings();
+    });
+
+    // Warn if the browser could not persist anything at all
+    if (!storageAvailable) {
+      setTimeout(function () {
+        toast('Storage is blocked - take a backup after entering records', true);
+      }, 1200);
+    }
+
+    // Register the service worker so the app opens without internet.
+    // Needs https (or localhost); silently skipped on file:// .
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function (err) {
+          console.warn('Offline mode unavailable', err);
+        });
+      });
+    }
+
+    refresh();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

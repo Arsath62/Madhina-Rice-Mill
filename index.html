@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5132">
+<meta name="description" content="Daily running record and P&amp;L for Madhina Rice Mill">
+<title>Madhina Rice Mill &mdash; Daily Record</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ================= HEADER ================= -->
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">&#127806;</span>
+      <div class="brand-text">
+        <h1>Madhina Rice Mill</h1>
+        <p class="brand-sub">Daily running &amp; P&amp;L</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="icon-btn" id="btn-export" title="Download CSV backup">
+        <span aria-hidden="true">&#8681;</span><span class="icon-btn-label">CSV</span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-settings" title="Data and settings">
+        <span aria-hidden="true">&#9881;</span><span class="sr-only">Settings</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ================= TODAY SUMMARY ================= -->
+  <section class="card today-card" aria-labelledby="today-heading">
+    <div class="card-head">
+      <h2 id="today-heading">Today</h2>
+      <span class="date-chip" id="today-date">&nbsp;</span>
+    </div>
+
+    <div class="net-hero" id="today-net-hero">
+      <span class="net-label">Today's profit / loss</span>
+      <output class="net-value" id="today-net">&mdash;</output>
+      <span class="net-sub" id="today-net-sub"></span>
+    </div>
+
+    <dl class="stat-row">
+      <div class="stat stat-in">
+        <dt>Money in</dt>
+        <dd id="today-revenue">&mdash;</dd>
+      </div>
+      <div class="stat stat-out">
+        <dt>Money out</dt>
+        <dd id="today-costs">&mdash;</dd>
+      </div>
+      <div class="stat">
+        <dt>Entries</dt>
+        <dd id="today-count">&mdash;</dd>
+      </div>
+    </dl>
+
+    <button type="button" class="btn btn-primary btn-block btn-add" id="btn-add-today">
+      <span class="btn-add-icon" aria-hidden="true">+</span> Add today's record
+    </button>
+  </section>
+
+  <!-- ================= QUICK CATEGORY BUTTONS ================= -->
+  <section class="card" aria-labelledby="quick-heading">
+    <div class="card-head">
+      <h2 id="quick-heading">Add</h2>
+      <p class="card-hint">Tap a type to enter an amount</p>
+    </div>
+    <div class="quick-grid" id="quick-grid"><!-- built by app.js --></div>
+  </section>
+
+  <!-- ================= P&L REPORT ================= -->
+  <section class="card" aria-labelledby="report-heading">
+    <div class="card-head">
+      <h2 id="report-heading">Profit &amp; Loss</h2>
+      <span class="pill" id="report-count">&nbsp;</span>
+    </div>
+
+    <div class="range-tabs" id="range-tabs" role="tablist" aria-label="Report period">
+      <button type="button" class="range-tab" role="tab" data-range="today">Today</button>
+      <button type="button" class="range-tab" role="tab" data-range="yesterday">Yesterday</button>
+      <button type="button" class="range-tab is-active" role="tab" data-range="thisMonth" aria-selected="true">This month</button>
+      <button type="button" class="range-tab" role="tab" data-range="lastMonth">Last month</button>
+      <button type="button" class="range-tab" role="tab" data-range="last7">7 days</button>
+      <button type="button" class="range-tab" role="tab" data-range="all">All</button>
+    </div>
+
+    <div class="custom-range">
+      <label class="field field-inline">
+        <span class="field-label">From</span>
+        <input type="date" id="range-from">
+      </label>
+      <label class="field field-inline">
+        <span class="field-label">To</span>
+        <input type="date" id="range-to">
+      </label>
+    </div>
+
+    <div class="pnl-headline" id="pnl-headline">
+      <span class="pnl-label">Net result</span>
+      <output class="pnl-net" id="report-net">&mdash;</output>
+      <span class="pnl-margin" id="report-margin"></span>
+    </div>
+
+    <div class="pnl-columns">
+      <div class="pnl-col pnl-col-in">
+        <h3><span aria-hidden="true">&#8593;</span> Revenue</h3>
+        <ul class="breakdown" id="breakdown-revenue"></ul>
+        <p class="breakdown-total"><span>Total in</span> <b id="report-revenue">&mdash;</b></p>
+      </div>
+      <div class="pnl-col pnl-col-out">
+        <h3><span aria-hidden="true">&#8595;</span> Costs</h3>
+        <ul class="breakdown" id="breakdown-costs"></ul>
+        <p class="breakdown-total"><span>Total out</span> <b id="report-costs">&mdash;</b></p>
+      </div>
+    </div>
+
+    <!-- Daily bars -->
+    <h3 class="sub-heading" id="daily-heading">Day by day</h3>
+    <div class="chart" id="chart" role="img" aria-labelledby="daily-heading">
+      <p class="empty-note" id="chart-empty">No entries in this period yet.</p>
+    </div>
+  </section>
+
+  <!-- ================= MONTHLY STATEMENT ================= -->
+  <section class="card statement" aria-labelledby="statement-heading">
+    <div class="card-head no-print">
+      <h2 id="statement-heading">Monthly statement</h2>
+      <div class="statement-actions">
+        <button type="button" class="btn btn-ghost btn-small" id="btn-month-csv" title="Download this month as a spreadsheet">
+          <span aria-hidden="true">&#8681;</span> CSV
+        </button>
+        <button type="button" class="btn btn-ghost btn-small" id="btn-print">
+          <span aria-hidden="true">&#128424;</span> Print / PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- month switcher -->
+    <div class="month-nav no-print">
+      <button type="button" class="icon-btn icon-btn--dark" id="btn-prev-month" aria-label="Previous month">&#8249;</button>
+      <div class="month-nav-label">
+        <span id="statement-month">&nbsp;</span>
+        <select id="month-select" class="month-select" aria-label="Choose month"></select>
+      </div>
+      <button type="button" class="icon-btn icon-btn--dark" id="btn-next-month" aria-label="Next month">&#8250;</button>
+    </div>
+
+    <!-- the printable document -->
+    <div class="statement-doc" id="statement-doc">
+      <header class="doc-head">
+        <div>
+          <h3 class="doc-title">Madhina Rice Mill</h3>
+          <p class="doc-sub">Monthly Profit &amp; Loss Statement</p>
+        </div>
+        <div class="doc-meta">
+          <p class="doc-month" id="doc-month">&nbsp;</p>
+          <p class="doc-range" id="doc-range">&nbsp;</p>
+        </div>
+      </header>
+
+      <div class="doc-summary" id="doc-summary"></div>
+
+      <table class="doc-table" id="doc-day-table">
+        <caption class="sr-only">Day by day records for the month</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col" class="num">Sales</th>
+            <th scope="col" class="num">Husk sold</th>
+            <th scope="col" class="num">Oil cake</th>
+            <th scope="col" class="num">Husk bought</th>
+            <th scope="col" class="num">Expenses</th>
+            <th scope="col" class="num">Net</th>
+          </tr>
+        </thead>
+        <tbody id="doc-days"></tbody>
+        <tfoot id="doc-totals"></tfoot>
+      </table>
+
+      <div class="doc-breakdown" id="doc-breakdown"></div>
+
+      <footer class="doc-foot">
+        <p class="doc-note">All amounts in Indian Rupees. Records kept on a single device; figures are as entered.</p>
+        <p class="doc-sign">Signature: ______________________</p>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ================= ENTRIES ================= -->
+  <section class="card" aria-labelledby="entries-heading">
+    <div class="card-head">
+      <h2 id="entries-heading">Records</h2>
+      <span class="pill" id="entries-count">&nbsp;</span>
+    </div>
+    <ul class="entry-list" id="entry-list"></ul>
+  </section>
+
+</main>
+
+<!-- ================= FLOATING ADD BUTTON ================= -->
+<button type="button" class="fab" id="fab" aria-label="Add a record">
+  <span class="fab-icon" aria-hidden="true">+</span>
+</button>
+
+<!-- ================= ADD / EDIT MODAL ================= -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-grab" aria-hidden="true"></div>
+    <div class="modal-head">
+      <h2 id="modal-title">Add record</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+
+    <form id="entry-form" novalidate>
+      <!-- type picker -->
+      <fieldset class="fieldset">
+        <legend class="field-label">Type</legend>
+        <div class="type-grid" id="type-grid"><!-- built by app.js --></div>
+      </fieldset>
+
+      <!-- expense sub-type, only shown for expenses -->
+      <fieldset class="fieldset" id="expense-type-fieldset" hidden>
+        <legend class="field-label">Kind of expense</legend>
+        <div class="chip-row" id="expense-types" role="radiogroup" aria-label="Kind of expense"></div>
+      </fieldset>
+
+      <!-- amount -->
+      <label class="field">
+        <span class="field-label">Amount</span>
+        <div class="amount-wrap">
+          <span class="amount-prefix" aria-hidden="true">&#8377;</span>
+          <input type="text" id="input-amount" class="amount-input"
+                 inputmode="decimal" autocomplete="off" placeholder="0.00"
+                 aria-describedby="amount-error">
+        </div>
+        <span class="field-error" id="amount-error" role="alert"></span>
+      </label>
+
+      <!-- date -->
+      <label class="field">
+        <span class="field-label">Date</span>
+        <input type="date" id="input-date">
+      </label>
+
+      <!-- note -->
+      <label class="field">
+        <span class="field-label">Note <span class="optional">(optional)</span></span>
+        <input type="text" id="input-note" maxlength="120" autocomplete="off"
+               placeholder="e.g. tractor hire">
+      </label>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="btn-delete" hidden>Delete</button>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-save">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= SETTINGS MODAL ================= -->
+<div class="modal" id="settings" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-grab" aria-hidden="true"></div>
+    <div class="modal-head">
+      <h2 id="settings-title">Data</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+
+    <div class="settings-body">
+      <p class="settings-note">
+        Records are saved on this device only. Nothing is uploaded.
+        Take a backup regularly.
+      </p>
+
+      <button type="button" class="btn btn-primary btn-block" id="btn-backup">Download backup file</button>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-export-all">Export all records to CSV</button>
+
+      <label class="btn btn-ghost btn-block file-btn">
+        Restore from backup
+        <input type="file" id="input-restore" accept="application/json,.json" hidden>
+      </label>
+
+      <p class="settings-stat" id="storage-stat"></p>
+
+      <hr class="rule">
+
+      <button type="button" class="btn btn-danger btn-block" id="btn-wipe">Delete all records</button>
+      <p class="settings-fineprint">
+        This cannot be undone. Download a backup first.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= TOAST ================= -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
