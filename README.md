@@ -80,11 +80,27 @@ Open `index.html` in a browser, or host the folder on any static web host.
 
 ### Publishing it for your parents
 
-The app is four static files. Any of these works and is free:
+The app is a handful of static files, so it can be hosted anywhere for free.
+
+**This repo is already set up to deploy automatically.** `.github/workflows/pages.yml`
+publishes the app to GitHub Pages on every push to `main`. The workflow copies
+only the files the browser needs (no tests, no tooling) into `_site` and also
+writes a `.nojekyll` file, which stops Pages from running Jekyll.
+
+To turn it on once: **Settings → Pages → Source: GitHub Actions**. After the
+first successful run the app is at:
+
+```
+https://arsath62.github.io/Madhina-Rice-Mill/
+```
+
+Other options, if you prefer:
 
 1. **Netlify Drop** — drag the folder onto <https://app.netlify.com/drop>.
-2. **GitHub Pages** — Settings → Pages → deploy from branch, root folder.
-3. **Any static host** (Cloudflare Pages, Vercel, an existing website folder).
+2. **Any static host** (Cloudflare Pages, Vercel, an existing website folder).
+
+All paths in the app are relative, so it works from a subfolder such as
+`/Madhina-Rice-Mill/` as well as from a domain root.
 
 Once it has been opened over **https** once, the service worker caches it, so
 it keeps working when the internet is down and can be added to the phone's
@@ -103,11 +119,22 @@ No build step, no framework, no runtime dependencies.
 ```bash
 npm start          # serve on http://localhost:8080 (uses python3)
 npm test           # calculation/P&L unit tests (node, no install needed)
-npm install        # only needed for the UI test (jsdom)
+npm ci             # only needed for the UI test (jsdom, lockfile pinned)
 npm run test:ui    # end-to-end DOM test
 npm run test:all   # both
 npm run icons      # regenerate PNG icons from tools/make_icons.py
 ```
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+
+1. `npm ci` (reproducible install from `package-lock.json`)
+2. the 27 unit tests
+3. the 30 jsdom UI checks
+4. a guard that every shipped file exists and parses (`node --check`,
+   `JSON.parse` on the manifest), so a broken file cannot reach `main`
+5. a check that all three icons are present
 
 ### Files
 

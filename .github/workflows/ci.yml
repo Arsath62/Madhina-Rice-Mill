@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (money engine)
+        run: npm test
+
+      - name: UI tests (jsdom)
+        run: npm run test:ui
+
+      # Fail the build if any shipped file is missing or unparseable.
+      - name: Check app files
+        run: |
+          set -e
+          for f in index.html styles.css app.js calc.js sw.js manifest.webmanifest; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
+          node --check app.js
+          node --check calc.js
+          node --check sw.js
+          node -e "JSON.parse(require('fs').readFileSync('manifest.webmanifest','utf8'))"
+          echo "all app files present and valid"
+
+      - name: Check icons exist
+        run: |
+          set -e
+          test -f icons/icon-192.png
+          test -f icons/icon-512.png
+          test -f icons/icon.svg
+          echo "icons present"
