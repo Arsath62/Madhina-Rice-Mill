@@ -1,0 +1,221 @@
+/*
+ * Tests for the money/P&L engine. Run with:  node --test tests/
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import calc from '../calc.js';
+
+const { parseAmountToPaise, formatPaise, computePnl, dailySeries, presetRange,
+        filterByRange, addDaysIso, monthBounds, toCsv } = calc;
+
+const R = (rupees) => rupees * 100; // helper: rupees -> paise
+
+/* ---------------------------------------------------------------- *
+ * Money parsing
+ * ---------------------------------------------------------------- */
+
+test('parses plain and decorated amounts', () => {
+  assert.equal(parseAmountToPaise('1250'), R(1250));
+  assert.equal(parseAmountToPaise('1,250'), R(1250));
+  assert.equal(parseAmountToPaise(' 1250.5 '), 125050);
+  assert.equal(parseAmountToPaise('1250.50'), 125050);
+  assert.equal(parseAmountToPaise('\u20B91,250.50'), 125050);
+  assert.equal(parseAmountToPaise('0'), 0);
+  assert.equal(parseAmountToPaise('0.01'), 1);
+});
+
+test('rejects junk, negatives and over-precision', () => {
+  for (const bad of ['', '   ', 'abc', '-5', '1.234', '1..2', '12x', null, undefined, NaN]) {
+    assert.equal(parseAmountToPaise(bad), null, 'should reject ' + String(bad));
+  }
+});
+
+test('integer paise never drifts (the 0.1 + 0.2 problem)', () => {
+  // Adding 10000 amounts of 0.10 must be exactly 1000.00, not 999.9999...
+  const one = parseAmountToPaise('0.10');
+  let total = 0;
+  for (let i = 0; i < 10000; i++) total += one;
+  assert.equal(total, 100000);
+  assert.equal(formatPaise(total), '\u20B91,000.00');
+});
+
+/* ---------------------------------------------------------------- *
+ * Formatting
+ * ---------------------------------------------------------------- */
+
+test('formats with Indian digit grouping', () => {
+  assert.equal(formatPaise(R(0)), '\u20B90.00');
+  assert.equal(formatPaise(R(999)), '\u20B9999.00');
+  assert.equal(formatPaise(R(12345)), '\u20B912,345.00');
+  assert.equal(formatPaise(R(1234567)), '\u20B912,34,567.00');
+  assert.equal(formatPaise(123456789), '\u20B912,34,567.89');
+});
+
+test('formats negatives and signed values', () => {
+  assert.equal(formatPaise(-R(500)), '-\u20B9500.00');
+  assert.equal(formatPaise(R(500), { showPlus: true }), '+\u20B9500.00');
+  assert.equal(formatPaise(R(500)), '\u20B9500.00');
+  assert.equal(formatPaise(R(500), { withSymbol: false }), '500.00');
+});
+
+/* ---------------------------------------------------------------- *
+ * P&L correctness - the part that must never be wrong
+ * ---------------------------------------------------------------- */
+
+test('computes a full P&L across all five categories', () => {
+  const entries = [
+    { date: '2026-11-01', type: 'sale',        paise: R(10000) },
+    { date: '2026-11-01', type: 'husk-sell',   paise: R(2000)  },
+    { date: '2026-11-01', type: 'oilcake-sell',paise: R(1500)  },
+    { date: '2026-11-01', type: 'husk-buy',    paise: R(800)   },
+    { date: '2026-11-01', type: 'expense',     paise: R(700), expenseType: 'Electricity' }
+  ];
+  const p = computePnl(entries);
+
+  assert.equal(p.revenue.sale, R(10000));
+  assert.equal(p.revenue.huskSell, R(2000));
+  assert.equal(p.revenue.oilcakeSell, R(1500));
+  assert.equal(p.revenue.total, R(13500));
+
+  assert.equal(p.costs.huskBuy, R(800));
+  assert.equal(p.costs.expense, R(700));
+  assert.equal(p.costs.total, R(1500));
+
+  assert.equal(p.net, R(12000));
+  assert.equal(p.count, 5);
+});
+
+test('husk buy and husk sell are NOT netted against each other', () => {
+  // Selling husk is revenue; buying husk is a cost. Gross figures stay visible.
+  const p = computePnl([
+    { date: '2026-11-01', type: 'husk-sell', paise: R(5000) },
+    { date: '2026-11-01', type: 'husk-buy',  paise: R(3000) }
+  ]);
+  assert.equal(p.revenue.huskSell, R(5000));
+  assert.equal(p.costs.huskBuy, R(3000));
+  assert.equal(p.net, R(2000));
+});
+
+test('groups expenses by type and keeps the breakdown', () => {
+  const p = computePnl([
+    { date: '2026-11-01', type: 'expense', paise: R(300), expenseType: 'Electricity' },
+    { date: '2026-11-01', type: 'expense', paise: R(200), expenseType: 'Electricity' },
+    { date: '2026-11-01', type: 'expense', paise: R(450), expenseType: 'Mechanic' },
+    { date: '2026-11-01', type: 'expense', paise: R(100), expenseType: 'Travel' }
+  ]);
+  assert.equal(p.costs.expense, R(1050));
+  assert.equal(p.costs.byExpenseType.Electricity, R(500));
+  assert.equal(p.costs.byExpenseType.Mechanic, R(450));
+  assert.equal(p.costs.byExpenseType.Travel, R(100));
+});
+
+test('an expense with no type is counted as Other, never lost', () => {
+  const p = computePnl([{ date: '2026-11-01', type: 'expense', paise: R(250) }]);
+  assert.equal(p.costs.expense, R(250));
+  assert.equal(p.costs.byExpenseType.Other, R(250));
+});
+
+test('unknown entry types are ignored rather than corrupting the P&L', () => {
+  const p = computePnl([
+    { date: '2026-11-01', type: 'sale', paise: R(1000) },
+    { date: '2026-11-01', type: 'garbage', paise: R(999999) }
+  ]);
+  assert.equal(p.revenue.total, R(1000));
+  assert.equal(p.net, R(1000));
+});
+
+test('empty input gives a zeroed report, not NaN', () => {
+  const p = computePnl([]);
+  assert.equal(p.revenue.total, 0);
+  assert.equal(p.costs.total, 0);
+  assert.equal(p.net, 0);
+  assert.equal(p.margin, null); // undefined margin, not Infinity/NaN
+});
+
+test('a loss day is negative, not absolute', () => {
+  const p = computePnl([
+    { date: '2026-11-01', type: 'sale', paise: R(500) },
+    { date: '2026-11-01', type: 'expense', paise: R(900), expenseType: 'Mechanic' }
+  ]);
+  assert.equal(p.net, -R(400));
+  assert.ok(p.margin < 0);
+});
+
+/* ---------------------------------------------------------------- *
+ * Date handling
+ * ---------------------------------------------------------------- */
+
+test('day arithmetic crosses month and year boundaries', () => {
+  assert.equal(addDaysIso('2026-11-30', 1), '2026-12-01');
+  assert.equal(addDaysIso('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDaysIso('2026-03-01', -1), '2026-02-28');
+  assert.equal(addDaysIso('2024-03-01', -1), '2024-02-29'); // leap year
+});
+
+test('month bounds handle leap Februaries', () => {
+  assert.deepEqual(monthBounds('2026-12-15'), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(monthBounds('2024-02-10'), { from: '2024-02-01', to: '2024-02-29' });
+  assert.deepEqual(monthBounds('2026-02-10'), { from: '2026-02-01', to: '2026-02-28' });
+});
+
+test('preset ranges are correct relative to a fixed today', () => {
+  const t = '2026-12-01';
+  assert.deepEqual(presetRange('today', t), { from: t, to: t });
+  assert.deepEqual(presetRange('yesterday', t), { from: '2026-11-30', to: '2026-11-30' });
+  assert.deepEqual(presetRange('last7', t), { from: '2026-11-25', to: t });
+  assert.deepEqual(presetRange('thisMonth', t), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(presetRange('lastMonth', t), { from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(presetRange('all', t), null);
+});
+
+test('range filtering is inclusive on both ends', () => {
+  const entries = [
+    { date: '2026-11-30', type: 'sale', paise: 100 },
+    { date: '2026-12-01', type: 'sale', paise: 200 },
+    { date: '2026-12-02', type: 'sale', paise: 300 }
+  ];
+  const got = filterByRange(entries, '2026-11-30', '2026-12-01');
+  assert.equal(got.length, 2);
+  assert.equal(computePnl(got).revenue.total, 300);
+});
+
+/* ---------------------------------------------------------------- *
+ * Daily series
+ * ---------------------------------------------------------------- */
+
+test('daily series fills empty days so the chart has no gaps', () => {
+  const series = dailySeries(
+    [
+      { date: '2026-12-01', type: 'sale', paise: R(1000) },
+      { date: '2026-12-03', type: 'sale', paise: R(3000) },
+      { date: '2026-12-03', type: 'expense', paise: R(500), expenseType: 'Travel' }
+    ],
+    '2026-12-01', '2026-12-03'
+  );
+  assert.equal(series.length, 3);
+  assert.equal(series[0].net, R(1000));
+  assert.equal(series[1].net, 0);
+  assert.equal(series[1].count, 0);
+  assert.equal(series[2].net, R(2500));
+});
+
+test('daily series respects the cap by keeping the most recent days', () => {
+  const series = dailySeries([], '2026-01-01', '2026-12-31', 10);
+  assert.equal(series.length, 10);
+  assert.equal(series[series.length - 1].date, '2026-12-31');
+});
+
+/* ---------------------------------------------------------------- *
+ * CSV export
+ * ---------------------------------------------------------------- */
+
+test('CSV escapes commas and quotes in notes', () => {
+  const csv = toCsv([
+    { date: '2026-12-01', type: 'expense', paise: R(250), expenseType: 'Travel',
+      note: 'Bus, auto "return"' }
+  ]);
+  const lines = csv.split('\r\n');
+  assert.equal(lines[0], 'Date,Type,Expense Type,Amount (Rs),Note');
+  assert.ok(lines[1].includes('"Bus, auto ""return"""'));
+  assert.ok(lines[1].startsWith('2026-12-01,Expense,Travel,250.00,'));
+});

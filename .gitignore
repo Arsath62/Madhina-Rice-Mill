@@ -1,0 +1,26 @@
+# Dependencies (only needed for the optional UI test)
+node_modules/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local env files - never commit real credentials
+.env
+.env.local
+.env.*.local
+
+# Build output (not used today, but cheap to pre-empt)
+dist/
+build/
+
+# Test / tooling caches
+coverage/
+.cache/
