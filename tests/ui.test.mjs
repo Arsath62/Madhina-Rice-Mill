@@ -309,6 +309,52 @@ check('empty month shows a friendly message, not a broken table', () => {
   assert.ok($('#doc-days').children.length > 0, 'did not return to a data month');
 });
 
+check('statement table: Net is the first numeric column', () => {
+  // On a narrow phone the table collapses into cards. Net must sit in
+  // column 2 (right of the date) so it can never be pushed off-screen.
+  const rows = $$('#doc-days tr');
+  assert.ok(rows.length > 0, 'no day rows');
+  rows.forEach((tr) => {
+    const cells = Array.from(tr.children);
+    assert.equal(cells[0].getAttribute('data-label'), 'Date', 'first cell must be Date');
+    assert.equal(cells[1].getAttribute('data-label'), 'Net', 'second cell must be Net');
+  });
+});
+
+check('statement header order matches the body cell order', () => {
+  // A mismatch here is exactly what makes a table look misaligned.
+  const heads = $$('#doc-day-table thead th').map((h) => h.textContent.trim().toLowerCase());
+  const firstRow = $$('#doc-days tr')[0];
+  const cells = Array.from(firstRow.children)
+    .map((c) => (c.getAttribute('data-label') || '').toLowerCase());
+  assert.deepEqual(cells, heads, 'header and body column order diverged');
+});
+
+check('every numeric day cell carries a label for the card layout', () => {
+  $$('#doc-days tr').forEach((tr) => {
+    Array.from(tr.children).forEach((td) => {
+      assert.ok(td.getAttribute('data-label') !== null,
+        'cell without data-label: ' + td.textContent);
+    });
+  });
+});
+
+check('empty categories are marked hideable, totals are not', () => {
+  const day = $$('#doc-days tr')[0];
+  const dayEmpty = Array.from(day.children).filter((c) => c.classList.contains('is-none'));
+  const total = $('#doc-totals tr');
+  const totalHidden = Array.from(total.children).filter((c) => c.classList.contains('is-none'));
+  assert.equal(totalHidden.length, 0, 'totals row must never hide cells');
+  // zero-value day cells, if any, must be the ones flagged
+  dayEmpty.forEach((c) => assert.equal(c.textContent, '\u2013'));
+  // totals keep 0.00 rather than a dash
+  Array.from(total.children).forEach((c) => {
+    if (!c.classList.contains('col-date')) {
+      assert.ok(!/^\u2013$/.test(c.textContent), 'totals should show 0.00, not a dash');
+    }
+  });
+});
+
 check('month CSV export is well formed', () => {
   const key = window.RiceMillCalc.monthsWithData(validEntries)[0];
   const report = window.RiceMillCalc.monthlyReport(validEntries, key);
