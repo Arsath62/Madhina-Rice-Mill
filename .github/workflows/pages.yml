@@ -38,7 +38,13 @@ jobs:
           echo "site contents:"
           find _site -type f | sort
 
+      # enablement: true lets this workflow switch Pages on by itself the
+      # first time it runs, using the job's own token. Without it, the step
+      # fails on a repo where Pages has never been turned on, which is
+      # exactly what happened on the first deploy attempt.
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
