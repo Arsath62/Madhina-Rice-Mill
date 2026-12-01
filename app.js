@@ -563,48 +563,82 @@
     box.appendChild(cell('Records', String(p.count)));
   }
 
+  /**
+   * Build one <td> carrying a short label for the mobile card layout.
+   * opts.dashWhenZero marks the cell so it can be hidden on a phone, where
+   * a row of "–" placeholders is just noise. Totals cells pass nothing, so a
+   * zero total still prints as 0.00 the way an accountant expects.
+   */
+  function numCell(label, paise, opts) {
+    opts = opts || {};
+    var zero = paise === 0;
+    var cls = 'num' + (opts.dashWhenZero && zero ? ' is-none' : '');
+    var td = el('td', cls,
+      zero && opts.dashWhenZero ? '\u2013' : formatMoney(paise, { withSymbol: false }));
+    td.setAttribute('data-label', label);
+    return td;
+  }
+
   function renderStatementTable(report) {
     var body = $('#doc-days');
     var foot = $('#doc-totals');
     body.textContent = '';
     foot.textContent = '';
 
+    // Column order puts NET first among the numbers: on a narrow phone it is
+    // the one figure that must never be pushed out of view.
+    var COLS = 7;
+
     if (report.isEmpty) {
       var tr = el('tr');
       var td = el('td', 'doc-empty', 'No records for ' + report.label + '.');
-      td.colSpan = 7;
+      td.colSpan = COLS;
       tr.appendChild(td);
       body.appendChild(tr);
     } else {
       report.days.forEach(function (day) {
-        var tr = el('tr');
-        if (day.net === 0) tr.className = 'is-quiet';
+        var row = el('tr');
+        if (day.net === 0) row.className = 'is-quiet';
 
-        tr.appendChild(el('td', null, shortDate(day.date)));
-        tr.appendChild(el('td', 'num', day.sale ? formatMoney(day.sale, { withSymbol: false }) : '\u2013'));
-        tr.appendChild(el('td', 'num', day.huskSell ? formatMoney(day.huskSell, { withSymbol: false }) : '\u2013'));
-        tr.appendChild(el('td', 'num', day.oilcakeSell ? formatMoney(day.oilcakeSell, { withSymbol: false }) : '\u2013'));
-        tr.appendChild(el('td', 'num', day.huskBuy ? formatMoney(day.huskBuy, { withSymbol: false }) : '\u2013'));
-        tr.appendChild(el('td', 'num', day.expense ? formatMoney(day.expense, { withSymbol: false }) : '\u2013'));
+        var dateCell = el('td', 'col-date', shortDate(day.date));
+        dateCell.setAttribute('data-label', 'Date');
+        row.appendChild(dateCell);
 
-        var netCell = el('td', 'num' + (day.net < 0 ? ' is-loss' : ''),
+        var netCell = el('td', 'num col-net' + (day.net < 0 ? ' is-loss' : ''),
           formatMoney(day.net));
-        tr.appendChild(netCell);
+        netCell.setAttribute('data-label', 'Net');
+        row.appendChild(netCell);
 
-        body.appendChild(tr);
+        var dash = { dashWhenZero: true };
+        row.appendChild(numCell('Sales', day.sale, dash));
+        row.appendChild(numCell('Husk sold', day.huskSell, dash));
+        row.appendChild(numCell('Oil cake', day.oilcakeSell, dash));
+        row.appendChild(numCell('Husk bought', day.huskBuy, dash));
+        row.appendChild(numCell('Expenses', day.expense, dash));
+
+        body.appendChild(row);
       });
     }
 
-    // totals row
+    // Totals row
     var p = report.pnl;
-    var ttr = el('tr');
-    ttr.appendChild(el('td', null, 'TOTAL'));
-    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.sale, { withSymbol: false })));
-    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.huskSell, { withSymbol: false })));
-    ttr.appendChild(el('td', 'num', formatMoney(p.revenue.oilcakeSell, { withSymbol: false })));
-    ttr.appendChild(el('td', 'num', formatMoney(p.costs.huskBuy, { withSymbol: false })));
-    ttr.appendChild(el('td', 'num', formatMoney(p.costs.expense, { withSymbol: false })));
-    ttr.appendChild(el('td', 'num' + (p.net < 0 ? ' net-negative' : ''), formatMoney(p.net)));
+    var ttr = el('tr', 'row-total');
+
+    var totalLabel = el('td', 'col-date', 'TOTAL');
+    totalLabel.setAttribute('data-label', '');
+    ttr.appendChild(totalLabel);
+
+    var totalNet = el('td', 'num col-net' + (p.net < 0 ? ' net-negative' : ''),
+      formatMoney(p.net));
+    totalNet.setAttribute('data-label', 'Net');
+    ttr.appendChild(totalNet);
+
+    ttr.appendChild(numCell('Sales', p.revenue.sale));
+    ttr.appendChild(numCell('Husk sold', p.revenue.huskSell));
+    ttr.appendChild(numCell('Oil cake', p.revenue.oilcakeSell));
+    ttr.appendChild(numCell('Husk bought', p.costs.huskBuy));
+    ttr.appendChild(numCell('Expenses', p.costs.expense));
+
     foot.appendChild(ttr);
   }
 

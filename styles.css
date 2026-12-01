@@ -979,38 +979,189 @@ input[type="date"]:focus, input[type="text"]:focus {
 .sum-cell.is-highlight.is-loss .sum-value { color: var(--red-600); }
 
 /* day table */
+/* --------------------------------------------------------------
+   Day table.
+
+   MOBILE FIRST: seven columns cannot fit a ~360px screen, so on narrow
+   screens each <tr> becomes its own small card and every cell shows its
+   label via data-label. The Net value sits directly beside the date so
+   the most important number is never pushed off-screen.
+
+   From 560px up (and always in print) it becomes a real table again.
+   -------------------------------------------------------------- */
+
 .doc-table {
-  width: 100%; border-collapse: collapse;
-  font-size: .75rem; font-variant-numeric: tabular-nums;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  table-layout: auto;
 }
 
-.doc-table th, .doc-table td {
-  padding: 5px 6px; text-align: left;
-  border-bottom: 1px solid var(--line);
+/* --- stacked card mode (mobile) --- */
+
+.doc-table, .doc-table tbody, .doc-table tfoot, .doc-table tr {
+  display: block;
+}
+
+.doc-table thead { display: none; }        /* labels come from data-label */
+
+.doc-table tr {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 9px 10px;
+  margin-bottom: 7px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green-600);
+  border-radius: 9px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.doc-table tr.is-quiet { border-left-color: var(--ink-300); }
+
+.doc-table td {
+  padding: 0;
+  border: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+/* date, top-left */
+.doc-table td.col-date {
+  grid-column: 1;
+  font-weight: 800;
+  font-size: .8125rem;
+  color: var(--ink-900);
   white-space: nowrap;
 }
 
-.doc-table th {
-  font-size: .625rem; font-weight: 700; letter-spacing: .04em;
-  text-transform: uppercase; color: var(--ink-500);
-  border-bottom: 1.5px solid var(--ink-300);
-  background: var(--paper);
+/* net, top-right and prominent */
+.doc-table td.col-net {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  font-weight: 800;
+  font-size: .875rem;
+  color: var(--green-800);
+  white-space: nowrap;
 }
 
-.doc-table .num { text-align: right; }
+.doc-table td.col-net.is-loss,
+.doc-table td.col-net.net-negative { color: var(--red-600); }
 
-.doc-table tbody tr:nth-child(even) { background: #fafbfa; }
-
-.doc-table tbody tr.is-quiet td { color: var(--ink-300); }
-
-.doc-table td.is-loss { color: var(--red-600); font-weight: 700; }
-
-.doc-table tfoot td {
-  font-weight: 800; border-top: 2px solid var(--green-700);
-  border-bottom: 0; background: #eefaf3; color: var(--green-800);
+/* the five category cells: a labelled 2-col grid under the date */
+.doc-table td.num:not(.col-net) {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 3px;
+  font-size: .75rem;
+  color: var(--ink-700);
+  border-top: 1px dotted transparent;
 }
 
-.doc-table tfoot td.net-negative { color: var(--red-600); }
+.doc-table td.num:not(.col-net)::before {
+  content: attr(data-label);
+  font-size: .6875rem;
+  font-weight: 600;
+  color: var(--ink-500);
+  letter-spacing: .02em;
+}
+
+/* hide categories with no value, so a normal day stays compact */
+.doc-table td.num.is-none { display: none; }
+
+.doc-table tr.is-quiet td.num:not(.col-net) { color: var(--ink-300); }
+
+/* totals card */
+.doc-table tfoot { display: block; margin-top: 4px; }
+
+.doc-table tr.row-total {
+  background: #eefaf3;
+  border: 1.5px solid var(--green-700);
+  border-left-width: 3px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.doc-table tr.row-total td.col-date {
+  font-size: .6875rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--green-800);
+  align-self: center;
+}
+
+.doc-table tr.row-total td.col-net { font-size: 1rem; }
+
+.doc-table tr.row-total td.num:not(.col-net) {
+  font-weight: 700;
+  color: var(--green-800);
+}
+
+/* value alignment: label left, number right */
+.doc-table tr.row-total td.col-net { grid-row: 1; }
+
+.doc-table td.doc-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--ink-300);
+  font-style: italic;
+  padding: 12px 0;
+}
+
+/* --- true table from 560px up --- */
+
+@media (min-width: 560px) {
+  .doc-table { display: table; }
+  .doc-table thead { display: table-header-group; }
+  .doc-table tbody { display: table-row-group; }
+  .doc-table tfoot { display: table-row-group; margin-top: 0; }
+  .doc-table tr {
+    display: table-row;
+    padding: 0; margin: 0;
+    border: 0; border-radius: 0; background: transparent;
+  }
+  .doc-table th, .doc-table td {
+    display: table-cell;
+    padding: 5px 6px;
+    text-align: left;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--line);
+  }
+  .doc-table th {
+    font-size: .625rem; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--ink-500);
+    border-bottom: 1.5px solid var(--ink-300);
+    background: var(--paper);
+  }
+  .doc-table .num { text-align: right; }
+  /* in table mode the placeholder dash keeps columns aligned */
+  .doc-table td.num.is-none { display: table-cell; }
+  /* labels are unnecessary once the header row is visible */
+  .doc-table td.num:not(.col-net)::before,
+  .doc-table td.col-date::before { content: none; }
+  .doc-table tbody tr:nth-child(even) { background: #fafbfa; }
+  .doc-table tbody tr.is-quiet td { color: var(--ink-300); }
+  .doc-table td.is-loss { color: var(--red-600); font-weight: 700; }
+  .doc-table tr.row-total { background: #eefaf3; border: 0; }
+  .doc-table tr.row-total td {
+    font-weight: 800;
+    border-top: 2px solid var(--green-700);
+    border-bottom: 0;
+    background: #eefaf3;
+    color: var(--green-800);
+    font-size: inherit;
+  }
+  .doc-table tr.row-total td.col-date { font-size: inherit; letter-spacing: 0; }
+  .doc-table tr.row-total td.col-net { font-size: inherit; }
+  .doc-table td.doc-empty { display: table-cell; padding: 22px 10px; }
+}
 
 .doc-empty {
   margin: 0; padding: 22px 10px; text-align: center;
@@ -1104,12 +1255,41 @@ input[type="date"]:focus, input[type="text"]:focus {
   .sum-cell.is-highlight { background: #f2f7f4 !important; }
   .sum-cell.is-highlight .sum-value { font-size: 12pt; }
 
-  .doc-table { font-size: 9pt; }
-  .doc-table th, .doc-table td { padding: 3pt 5pt; }
-
-  /* keep the header row on each printed page */
+  /* Print is always a real table, never the stacked mobile cards. */
+  .doc-table { display: table; font-size: 9pt; width: 100%; }
   .doc-table thead { display: table-header-group; }
+  .doc-table tbody { display: table-row-group; }
   .doc-table tfoot { display: table-row-group; }
+
+  .doc-table tr {
+    display: table-row;
+    padding: 0; margin: 0;
+    border: 0; border-radius: 0; background: transparent;
+  }
+
+  .doc-table th, .doc-table td {
+    display: table-cell;
+    padding: 3pt 5pt;
+    text-align: left;
+    white-space: nowrap;
+    border-bottom: 0.5pt solid #ddd;
+  }
+
+  .doc-table .num { text-align: right; }
+
+  /* the printed page has a header row, so inline labels would duplicate it */
+  .doc-table td.num:not(.col-net)::before,
+  .doc-table td.col-date::before { content: none !important; }
+
+  .doc-table tr.row-total td {
+    font-weight: 800;
+    border-top: 1.5pt solid #0b4429;
+    background: #f2f7f4 !important;
+    color: #0b4429;
+    font-size: 9pt;
+  }
+
+  .doc-table td.col-net { font-weight: 700; }
 
   .doc-table tbody tr:nth-child(even) { background: #fafafa !important; }
 
