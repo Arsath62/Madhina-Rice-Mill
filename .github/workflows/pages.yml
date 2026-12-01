@@ -1,8 +1,12 @@
 name: Deploy to GitHub Pages
 
+# NOTE: intentionally NOT triggered on push. The repo now publishes via
+# Pages "Deploy from a branch" (main / root), because creating a Pages site
+# from this workflow was rejected with "Resource not accessible by
+# integration". To switch back to Actions-based deploys, restore the
+# `push: branches: [main]` trigger below and set Pages source to
+# "GitHub Actions" in repository settings.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
