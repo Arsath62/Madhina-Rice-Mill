@@ -1,0 +1,48 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never let two deploys race; queue one behind the other.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build static site
+        run: |
+          set -e
+          # Ship only what the browser needs - no tests, tooling or CI config.
+          mkdir -p _site
+          cp index.html styles.css calc.js app.js sw.js manifest.webmanifest _site/
+          cp -r icons _site/icons
+          # A .nojekyll file stops Pages from running Jekyll, which would
+          # otherwise ignore files and slow the build down.
+          touch _site/.nojekyll
+          echo "site contents:"
+          find _site -type f | sort
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -39,6 +39,16 @@ const calcSrc = fs.readFileSync(path.join(ROOT, 'calc.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
 window.eval(calcSrc);
 window.eval(appSrc);
+boot(window);
+
+
+// app.js defers init() to DOMContentLoaded when the document is still
+// 'loading'. Different jsdom versions disagree about whether that event has
+// already fired by now, so force it: dispatching on an already-loaded
+// document is harmless (the listener is either already gone or one-shot).
+function boot(win) {
+  win.document.dispatchEvent(new win.Event('DOMContentLoaded', { bubbles: true }));
+}
 
 const $ = (s) => doc.querySelector(s);
 const $$ = (s) => Array.from(doc.querySelectorAll(s));
@@ -241,6 +251,7 @@ check('corrupt storage does not white-screen the app', () => {
   bad.window.localStorage.setItem('madhina-rice-mill:v1', '{not json');
   bad.window.eval(calcSrc);
   bad.window.eval(appSrc);
+  bad.window.document.dispatchEvent(new bad.window.Event('DOMContentLoaded', { bubbles: true }));
   assert.equal(bad.window.document.querySelector('#today-net').textContent, '\u2014');
 });
 
