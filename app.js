@@ -296,9 +296,9 @@
     $('#today-costs').textContent = formatMoney(pnl.costs.total);
     $('#today-count').textContent = String(entries.length);
 
-    // If today is empty but records exist on other days, say where they are
-    // and offer a one-tap way to see them. Without this, saving a backdated
-    // entry looks like it vanished: the list stays on the current period.
+    // The record list always shows everything, so the button only needs to
+    // exist when today is empty but other days have data - it scrolls to the
+    // full history rather than changing the report period.
     var showAll = $('#btn-show-all');
     if (showAll) {
       var otherDays = state.entries.filter(function (e) { return e.date !== today; });
@@ -753,11 +753,20 @@
    * Render: entry list
    * ================================================================ */
 
+  /**
+   * Render the complete history, grouped by month.
+   *
+   * This list is deliberately NOT filtered by the report period. Filtering it
+   * was the source of a bad bug: a record backdated outside the visible range
+   * was still stored, but appeared nowhere on screen, which looked exactly
+   * like data loss. The P&L and statement narrow themselves; the record list
+   * must always show everything so nothing can ever go missing.
+   */
   function renderEntryList() {
-    var list = $('#entry-list');
-    list.textContent = '';
+    var host = $('#entry-months');
+    host.textContent = '';
 
-    var entries = rangeEntries().slice().sort(function (a, b) {
+    var entries = state.entries.slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1; // newest first
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
@@ -766,66 +775,102 @@
       entries.length + (entries.length === 1 ? ' record' : ' records');
 
     if (!entries.length) {
-      list.appendChild(el('li', 'list-empty', 'Nothing recorded in this period.'));
+      host.appendChild(el('p', 'list-empty', 'No records yet. Tap + to add the first one.'));
       return;
     }
 
-    // cap rendering so a huge history stays fast on an old phone
-    var LIMIT = 200;
-    var shown = entries.slice(0, LIMIT);
-
-    shown.forEach(function (entry, index) {
-      var cat = C.CATEGORY[entry.type];
-      var isRevenue = cat.kind === 'revenue';
-
-      var li = el('li');
-      var btn = el('button', 'entry ' + (isRevenue ? 'is-revenue' : 'is-cost'));
-      btn.type = 'button';
-      btn.style.animationDelay = Math.min(index * 18, 220) + 'ms';
-
-      var icon = el('span', 'entry-icon', cat.icon);
-      icon.setAttribute('aria-hidden', 'true');
-
-      var main = el('span', 'entry-main');
-      var name = entry.type === 'expense'
-        ? cat.short + ' \u2013 ' + (entry.expenseType || 'Other')
-        : cat.short;
-      main.appendChild(el('span', 'entry-name', name));
-
-      var metaBits = [];
-      var rel = relativeDayLabel(entry.date);
-      metaBits.push(rel || prettyDate(entry.date));
-
-      // quantity x rate, so the mill can see how the figure was reached
-      if (typeof entry.qtyKg === 'number') {
-        var qtyText = C.formatQuantity(entry.qtyKg) + ' kg';
-        if (typeof entry.ratePaise === 'number') {
-          qtyText += ' \u00D7 ' + C.formatRate(entry.ratePaise) + '/kg';
-        }
-        metaBits.push(qtyText);
+    // group by month, newest month first
+    var groups = [];
+    var byMonth = {};
+    entries.forEach(function (entry) {
+      var key = C.monthKeyOf(entry.date);
+      if (!byMonth[key]) {
+        byMonth[key] = { key: key, label: C.monthLabelLong(key), entries: [] };
+        groups.push(byMonth[key]);
       }
-
-      if (entry.note) metaBits.push(entry.note);
-      main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
-
-      var amount = el('span', 'entry-amount',
-        (isRevenue ? '+ ' : '\u2212 ') + formatMoney(entry.paise));
-
-      btn.appendChild(icon);
-      btn.appendChild(main);
-      btn.appendChild(amount);
-      btn.addEventListener('click', function () { openModal(null, entry.id); });
-      addRippleTo(btn);
-
-      li.appendChild(btn);
-      list.appendChild(li);
+      byMonth[key].entries.push(entry);
     });
 
-    if (entries.length > LIMIT) {
-      list.appendChild(el('li', 'list-empty',
-        'Showing ' + LIMIT + ' of ' + entries.length +
-        '. Export to CSV for the full history.'));
+    var today = C.todayIso();
+    var thisMonthKey = C.monthKeyOf(today);
+
+    groups.forEach(function (group) {
+      var head = el('div', 'month-head');
+      head.appendChild(el('span', 'month-head-label', group.label));
+
+      var sum = C.computePnl(group.entries);
+      var netNode = el('span', 'month-head-net' + (sum.net < 0 ? ' is-loss' : ''),
+        formatMoney(sum.net, { showPlus: true }));
+      head.appendChild(netNode);
+
+      if (group.key === thisMonthKey) {
+        head.appendChild(el('span', 'month-head-tag', 'current'));
+      }
+      host.appendChild(head);
+
+      var list = el('ul', 'entry-list');
+      // cap per month so a huge history stays fast on an old phone
+      var LIMIT = 100;
+      group.entries.slice(0, LIMIT).forEach(function (entry, index) {
+        list.appendChild(buildEntryRow(entry, index));
+      });
+
+      if (group.entries.length > LIMIT) {
+        list.appendChild(el('li', 'list-empty',
+          'Showing ' + LIMIT + ' of ' + group.entries.length +
+          '. Export to CSV for the rest.'));
+      }
+
+      host.appendChild(list);
+    });
+  }
+
+  /** One tappable record row. */
+  function buildEntryRow(entry, index) {
+    var cat = C.CATEGORY[entry.type];
+    var isRevenue = cat.kind === 'revenue';
+
+    var li = el('li');
+    var btn = el('button', 'entry ' + (isRevenue ? 'is-revenue' : 'is-cost'));
+    btn.type = 'button';
+    btn.style.animationDelay = Math.min(index * 18, 220) + 'ms';
+
+    var icon = el('span', 'entry-icon', cat.icon);
+    icon.setAttribute('aria-hidden', 'true');
+
+    var main = el('span', 'entry-main');
+    var name = entry.type === 'expense'
+      ? cat.short + ' \u2013 ' + (entry.expenseType || 'Other')
+      : cat.short;
+    main.appendChild(el('span', 'entry-name', name));
+
+    var metaBits = [];
+    var rel = relativeDayLabel(entry.date);
+    metaBits.push(rel || prettyDate(entry.date));
+
+    // quantity x rate, so the mill can see how the figure was reached
+    if (typeof entry.qtyKg === 'number') {
+      var qtyText = C.formatQuantity(entry.qtyKg) + ' kg';
+      if (typeof entry.ratePaise === 'number') {
+        qtyText += ' \u00D7 ' + C.formatRate(entry.ratePaise) + '/kg';
+      }
+      metaBits.push(qtyText);
     }
+
+    if (entry.note) metaBits.push(entry.note);
+    main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
+
+    var amount = el('span', 'entry-amount',
+      (isRevenue ? '+ ' : '\u2212 ') + formatMoney(entry.paise));
+
+    btn.appendChild(icon);
+    btn.appendChild(main);
+    btn.appendChild(amount);
+    btn.addEventListener('click', function () { openModal(null, entry.id); });
+    addRippleTo(btn);
+
+    li.appendChild(btn);
+    return li;
   }
 
   /* ================================================================ *
@@ -1546,12 +1591,11 @@
     addRippleTo($('#fab'));
     $('#btn-add-today').addEventListener('click', function () { openModal('sale'); });
     $('#btn-show-all').addEventListener('click', function () {
-      // clear any custom range so "All" really means all
-      state.customFrom = null;
-      state.customTo = null;
-      state.rangeKey = 'all';
-      refresh();
-      $('#entries-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // The full history is always rendered below, so just go to it.
+      var target = $('#entries-heading');
+      if (target && target.scrollIntoView) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     });
     $('#fab').addEventListener('click', function () { openModal('sale'); });
 

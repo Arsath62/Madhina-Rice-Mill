@@ -62,7 +62,16 @@ time, or any custom From/To dates.
 ### 1. On the phone (daily)
 
 The main screen: today's profit/loss in large type, the P&L for whatever
-period is tapped, a day-by-day bar chart, and the list of records.
+period is tapped, and a day-by-day bar chart.
+
+Below that, **All records** shows the complete history — every entry ever
+saved, newest first, **grouped by month with each month's net total**.
+
+> This list is deliberately **not** filtered by the report period. An earlier
+> version filtered it, which meant a record backdated outside the visible
+> range appeared nowhere on screen and looked exactly like lost data. The P&L
+> and the statement narrow themselves; the record list must always show
+> everything.
 
 ### 2. On paper (monthly statement)
 
