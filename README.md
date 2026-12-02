@@ -137,30 +137,25 @@ Open `index.html` in a browser, or host the folder on any static web host.
 - **+ button** (bottom right) or **Add today's record** to enter an amount.
 - Tap any **record** in the list to edit or delete it.
 - **CSV** (top right) downloads the visible period as a spreadsheet file.
-- **⚙ Settings** → download a backup, restore, or export everything.
+- **Sheet** tab → the printable monthly statement.
+- **Share** tab → pick any dates and share a PDF.
+- **⚙ Settings** → download a backup, restore, export everything, or **Check for
+  a new version**.
 
 ### Publishing it for your parents
 
-The app is a handful of static files, so it can be hosted anywhere for free.
-
-**This repo is already set up to deploy automatically.** `.github/workflows/pages.yml`
-publishes the app to GitHub Pages on every push to `main`. The workflow copies
-only the files the browser needs (no tests, no tooling) into `_site` and also
-writes a `.nojekyll` file, which stops Pages from running Jekyll.
-
-To turn it on once: **Settings → Pages → Source: GitHub Actions**. After the
-first successful run the app is at:
+**This is already live and deploys automatically:**
 
 ```
 https://arsath62.github.io/Madhina-Rice-Mill/
 ```
 
-Other options, if you prefer:
+GitHub Pages serves the `main` branch from the repository root. A push to
+`main` republishes in about a minute - there is nothing to run. See
+[DEPLOY.md](DEPLOY.md) for the full guide, including what to do when a phone
+keeps showing an old version.
 
-1. **Netlify Drop** — drag the folder onto <https://app.netlify.com/drop>.
-2. **Any static host** (Cloudflare Pages, Vercel, an existing website folder).
-
-All paths in the app are relative, so it works from a subfolder such as
+All paths in the app are relative, so it also works from a subfolder such as
 `/Madhina-Rice-Mill/` as well as from a domain root.
 
 Once it has been opened over **https** once, the service worker caches it, so
