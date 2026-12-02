@@ -18,6 +18,12 @@
 
   var EXPENSE_TYPES = ['Electricity', 'Mechanic', 'Service', 'Travel', 'Other'];
 
+  // The chip that unlocks a free-text name of the user's own.
+  var CUSTOM_EXPENSE_TYPE = 'Other';
+
+  // Longest custom expense label we accept, so a chip never breaks the layout.
+  var MAX_CUSTOM_EXPENSE_LEN = 24;
+
   var CATEGORY = {
     'sale': {
       key: 'sale', label: 'Rice Mill Sales', short: 'Sales',
@@ -42,6 +48,25 @@
   };
 
   var CATEGORY_ORDER = ['sale', 'husk-sell', 'oilcake-sell', 'husk-buy', 'expense'];
+
+  /**
+   * Which entry types ask for a quantity, and whether a rate is needed.
+   *
+   *   husk-sell / husk-buy -> quantity + rate  (amount = qty x rate)
+   *   oilcake-sell         -> quantity only    (amount entered directly)
+   *   everything else      -> amount only
+   *
+   * Quantities are kilograms. Rates are paise per kg.
+   */
+  var MEASURE = {
+    'husk-sell':    { qty: true, rate: true,  unit: 'kg', qtyLabel: 'Quantity of husk sold' },
+    'husk-buy':     { qty: true, rate: true,  unit: 'kg', qtyLabel: 'Quantity of husk bought' },
+    'oilcake-sell': { qty: true, rate: false, unit: 'kg', qtyLabel: 'Quantity of oil cake sold' }
+  };
+
+  function measureFor(type) {
+    return MEASURE[type] || null;
+  }
 
   /* ------------------------------------------------------------------ *
    * Money parsing / formatting
@@ -74,6 +99,91 @@
     var rupees = parseInt(parts[0], 10);
     var paise = parts.length > 1 ? parseInt((parts[1] + '00').slice(0, 2), 10) : 0;
     return rupees * 100 + paise;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Quantity and rate
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Parse a quantity (kilograms) or a rate (rupees per kg).
+   *
+   * Quantities accept up to 3 decimals (grams); rates up to 2 (paise).
+   * Returns a NUMBER in the stored base unit:
+   *   quantity -> kilograms, as a float (3dp)
+   *   rate     -> paise per kg, as an integer
+   * Returns null when invalid.
+   *
+   * Multiplication by 1000 then rounding avoids binary-float error at the
+   * boundary (0.1 kg must be exactly 100 g, not 99.99999 g).
+   */
+  function parseDecimalInput(input, maxDecimals) {
+    if (input === null || input === undefined) return null;
+
+    var s = String(input).trim().replace(/[\u20B9,\s]/g, '');
+    if (s === '') return null;
+
+    var re = maxDecimals === 3 ? /^\d+(\.\d{1,3})?$/ : /^\d+(\.\d{1,2})?$/;
+    if (!re.test(s)) return null;
+
+    var parts = s.split('.');
+    var whole = parseInt(parts[0], 10);
+    var fracStr = (parts[1] || '');
+    var denom = Math.pow(10, maxDecimals);
+    var frac = fracStr === ''
+      ? 0
+      : parseInt((fracStr + new Array(maxDecimals + 1).join('0')).slice(0, maxDecimals), 10);
+
+    if (!isFinite(whole) || !isFinite(frac)) return null;
+    return whole + frac / denom;
+  }
+
+  /** Quantity in kilograms, up to 3 decimal places. */
+  function parseQuantity(input) {
+    return parseDecimalInput(input, 3);
+  }
+
+  /** Rate in whole paise per kg (integers, like every other money value). */
+  function parseRatePaise(input) {
+    var v = parseDecimalInput(input, 2);
+    if (v === null) return null;
+    return Math.round(v * 100);
+  }
+
+  /** 125000 paise/kg -> "₹1,250.00" */
+  function formatRate(paisePerKg) {
+    return formatPaise(paisePerKg);
+  }
+
+  /**
+   * Quantity in kg -> human string with no trailing zeros.
+   *   1250     -> "1,250"
+   *   1250.5   -> "1,250.5"
+   *   0.75     -> "0.75"
+   */
+  function formatQuantity(kg) {
+    if (kg === null || kg === undefined || !isFinite(kg)) return '';
+    var rounded = Math.round(kg * 1000) / 1000;
+    var s = String(rounded);
+    if (s.indexOf('.') > -1) {
+      s = s.replace(/0+$/, '').replace(/\.$/, '');
+    }
+    var parts = s.split('.');
+    parts[0] = groupIndian(parts[0]);
+    return parts.join('.');
+  }
+
+  /**
+   * amount = quantity_kg x rate_paise_per_kg
+   *
+   * The product is rounded exactly once, to whole paise. ratePaise is an
+   * integer and qtyKg has at most 3 decimals, so the only imprecision is the
+   * unavoidable sub-paisa remainder, which is rounded rather than truncated.
+   */
+  function amountFromQtyRate(qtyKg, ratePaise) {
+    if (qtyKg === null || qtyKg === undefined || !isFinite(qtyKg) || qtyKg <= 0) return null;
+    if (ratePaise === null || ratePaise === undefined || !isFinite(ratePaise) || ratePaise < 0) return null;
+    return Math.round(qtyKg * ratePaise);
   }
 
   /** Indian digit grouping: 1234567 -> "12,34,567" */
@@ -181,6 +291,23 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Custom expense names
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Clean a user-typed expense name so it cannot break a chip or a CSV:
+   * collapse whitespace, cap the length, and drop a trailing colon.
+   * Returns '' when there is nothing usable, which the caller treats as
+   * "fall back to Other".
+   */
+  function sanitizeExpenseLabel(input) {
+    if (input === null || input === undefined) return '';
+    var s = String(input).replace(/\s+/g, ' ').trim().replace(/:+$/, '').trim();
+    if (s === '') return '';
+    return s.slice(0, MAX_CUSTOM_EXPENSE_LEN);
+  }
+
+  /* ------------------------------------------------------------------ *
    * The P&L itself
    * ------------------------------------------------------------------ */
 
@@ -215,7 +342,9 @@
           break;
         case 'expense':
           costs.expense += p;
-          var t = e.expenseType || 'Other';
+          // A custom name (typed by the user) is used as-is; otherwise the
+          // standard chip name, defaulting to Other.
+          var t = sanitizeExpenseLabel(e.expenseType) || CUSTOM_EXPENSE_TYPE;
           costs.byExpenseType[t] = (costs.byExpenseType[t] || 0) + p;
           break;
         default:
@@ -267,6 +396,17 @@
       var date = addDaysIso(from, d);
       var rows = buckets[date] || [];
       var pnl = computePnl(rows);
+
+      // quantities are summed separately from money
+      var qty = { huskSellQty: 0, huskBuyQty: 0, oilcakeSellQty: 0 };
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        if (typeof row.qtyKg !== 'number') continue;
+        if (row.type === 'husk-sell') qty.huskSellQty += row.qtyKg;
+        else if (row.type === 'husk-buy') qty.huskBuyQty += row.qtyKg;
+        else if (row.type === 'oilcake-sell') qty.oilcakeSellQty += row.qtyKg;
+      }
+
       out.push({
         date: date,
         revenue: pnl.revenue.total,
@@ -278,7 +418,10 @@
         huskSell: pnl.revenue.huskSell,
         oilcakeSell: pnl.revenue.oilcakeSell,
         huskBuy: pnl.costs.huskBuy,
-        expense: pnl.costs.expense
+        expense: pnl.costs.expense,
+        huskSellQty: Math.round(qty.huskSellQty * 1000) / 1000,
+        huskBuyQty: Math.round(qty.huskBuyQty * 1000) / 1000,
+        oilcakeSellQty: Math.round(qty.oilcakeSellQty * 1000) / 1000
       });
     }
     return out;
@@ -296,7 +439,8 @@
 
   /** Raw, audit-friendly export of every line in the range. */
   function toCsv(entries) {
-    var header = ['Date', 'Type', 'Expense Type', 'Amount (Rs)', 'Note'];
+    var header = ['Date', 'Type', 'Expense Type', 'Quantity (kg)',
+                  'Rate (Rs/kg)', 'Amount (Rs)', 'Note'];
     var lines = [header.map(csvCell).join(',')];
 
     var sorted = entries.slice().sort(function (a, b) {
@@ -311,6 +455,8 @@
         e.date,
         cat ? cat.label : e.type,
         e.expenseType || '',
+        typeof e.qtyKg === 'number' ? (Math.round(e.qtyKg * 1000) / 1000).toFixed(3) : '',
+        typeof e.ratePaise === 'number' ? (e.ratePaise / 100).toFixed(2) : '',
         (e.paise / 100).toFixed(2),
         e.note || ''
       ].map(csvCell).join(','));
@@ -382,9 +528,20 @@
     var daysWorked = days.length;
     var avgNet = daysWorked > 0 ? Math.round(pnl.net / daysWorked) : 0;
 
+    var totals = { huskSellQty: 0, huskBuyQty: 0, oilcakeSellQty: 0 };
+    for (var j = 0; j < series.length; j++) {
+      totals.huskSellQty += series[j].huskSellQty;
+      totals.huskBuyQty += series[j].huskBuyQty;
+      totals.oilcakeSellQty += series[j].oilcakeSellQty;
+    }
+    totals.huskSellQty = Math.round(totals.huskSellQty * 1000) / 1000;
+    totals.huskBuyQty = Math.round(totals.huskBuyQty * 1000) / 1000;
+    totals.oilcakeSellQty = Math.round(totals.oilcakeSellQty * 1000) / 1000;
+
     return {
       monthKey: key,
       label: monthLabelLong(key),
+      totals: totals,
       from: bounds.from,
       to: bounds.to,
       pnl: pnl,
@@ -403,7 +560,8 @@
    */
   function monthlyReportCsv(report) {
     var header = ['Date', 'Sales', 'Husk sold', 'Oil cake sold',
-                  'Husk bought', 'Expenses', 'Net'];
+                  'Husk bought', 'Expenses', 'Net',
+                  'Husk sold (kg)', 'Husk bought (kg)', 'Oil cake sold (kg)'];
     var lines = [header.map(csvCell).join(',')];
 
     for (var i = 0; i < report.days.length; i++) {
@@ -415,7 +573,10 @@
         (d.oilcakeSell / 100).toFixed(2),
         (d.huskBuy / 100).toFixed(2),
         (d.expense / 100).toFixed(2),
-        (d.net / 100).toFixed(2)
+        (d.net / 100).toFixed(2),
+        d.huskSellQty ? (Math.round(d.huskSellQty * 1000) / 1000).toFixed(3) : '',
+        d.huskBuyQty ? (Math.round(d.huskBuyQty * 1000) / 1000).toFixed(3) : '',
+        d.oilcakeSellQty ? (Math.round(d.oilcakeSellQty * 1000) / 1000).toFixed(3) : ''
       ].map(csvCell).join(','));
     }
 
@@ -428,7 +589,10 @@
       (p.revenue.oilcakeSell / 100).toFixed(2),
       (p.costs.huskBuy / 100).toFixed(2),
       (p.costs.expense / 100).toFixed(2),
-      (p.net / 100).toFixed(2)
+      (p.net / 100).toFixed(2),
+      report.totals.huskSellQty.toFixed(3),
+      report.totals.huskBuyQty.toFixed(3),
+      report.totals.oilcakeSellQty.toFixed(3)
     ].map(csvCell).join(','));
 
     return lines.join('\r\n');
@@ -443,7 +607,18 @@
     CATEGORY: CATEGORY,
     CATEGORY_ORDER: CATEGORY_ORDER,
 
+    MEASURE: MEASURE,
+    CUSTOM_EXPENSE_TYPE: CUSTOM_EXPENSE_TYPE,
+    MAX_CUSTOM_EXPENSE_LEN: MAX_CUSTOM_EXPENSE_LEN,
+
+    measureFor: measureFor,
     parseAmountToPaise: parseAmountToPaise,
+    parseQuantity: parseQuantity,
+    parseRatePaise: parseRatePaise,
+    amountFromQtyRate: amountFromQtyRate,
+    formatRate: formatRate,
+    formatQuantity: formatQuantity,
+    sanitizeExpenseLabel: sanitizeExpenseLabel,
     formatPaise: formatPaise,
     groupIndian: groupIndian,
 

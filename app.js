@@ -32,6 +32,7 @@
     statementMonth: null,
     draftType: 'sale',
     draftExpenseType: 'Electricity',
+    draftCustomName: '',
     storageOk: true
   };
 
@@ -94,9 +95,23 @@
       };
 
       if (e.type === 'expense') {
-        item.expenseType = C.EXPENSE_TYPES.indexOf(e.expenseType) > -1
-          ? e.expenseType
-          : 'Other';
+        // standard chip name OR a custom name the user typed
+        var label = C.sanitizeExpenseLabel(e.expenseType);
+        item.expenseType = label || C.CUSTOM_EXPENSE_TYPE;
+      }
+
+      // quantity/rate survive a reload or a restored backup
+      if (C.measureFor(e.type)) {
+        var qty = typeof e.qtyKg === 'number' ? e.qtyKg : C.parseQuantity(e.qtyKg);
+        if (qty !== null && qty !== undefined && isFinite(qty) && qty > 0) {
+          item.qtyKg = Math.round(qty * 1000) / 1000;
+        }
+        var rate = typeof e.ratePaise === 'number'
+          ? e.ratePaise
+          : C.parseRatePaise(e.ratePaise);
+        if (rate !== null && rate !== undefined && isFinite(rate) && rate > 0) {
+          item.ratePaise = Math.round(rate);
+        }
       }
 
       if (typeof e.note === 'string' && e.note.trim()) {
@@ -190,8 +205,16 @@
     node.textContent = message;
     node.classList.toggle('is-error', !!isError);
     node.hidden = false;
-    // next frame so the transition runs
-    requestAnimationFrame(function () { node.classList.add('is-visible'); });
+    // Next frame so the transition runs. Guarded: some environments
+    // (older webviews, test runners) do not define requestAnimationFrame,
+    // and a missing animation must never throw away a toast - or the save
+    // that triggered it.
+    var reveal = function () { node.classList.add('is-visible'); };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(reveal);
+    } else {
+      setTimeout(reveal, 16);
+    }
 
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
@@ -374,6 +397,12 @@
     var byType = pnl.costs.byExpenseType;
     var detailed = C.EXPENSE_TYPES.filter(function (t) {
       return byType[t] && byType[t] > 0;
+    });
+    // custom expense names belong in the breakdown too
+    Object.keys(byType).forEach(function (name) {
+      if (C.EXPENSE_TYPES.indexOf(name) > -1) return;
+      if (!byType[name] || byType[name] <= 0) return;
+      detailed.push(name);
     });
     if (detailed.length) {
       var sub = el('ul', 'breakdown');
@@ -561,6 +590,12 @@
     box.appendChild(cell('Days worked', String(report.daysWorked)));
     box.appendChild(cell('Average per day', formatMoney(report.avgNetPerWorkedDay)));
     box.appendChild(cell('Records', String(p.count)));
+
+    // quantities, when any were recorded this month
+    var t = report.totals;
+    if (t.huskSellQty) box.appendChild(cell('Husk sold', C.formatQuantity(t.huskSellQty) + ' kg'));
+    if (t.huskBuyQty) box.appendChild(cell('Husk bought', C.formatQuantity(t.huskBuyQty) + ' kg'));
+    if (t.oilcakeSellQty) box.appendChild(cell('Oil cake sold', C.formatQuantity(t.oilcakeSellQty) + ' kg'));
   }
 
   /**
@@ -575,6 +610,12 @@
     var cls = 'num' + (opts.dashWhenZero && zero ? ' is-none' : '');
     var td = el('td', cls,
       zero && opts.dashWhenZero ? '\u2013' : formatMoney(paise, { withSymbol: false }));
+
+    // append the quantity when there is one, e.g. "15,625.00 · 1,250 kg"
+    if (opts.qtyKg) {
+      td.appendChild(el('span', 'qty-tag', C.formatQuantity(opts.qtyKg) + ' kg'));
+    }
+
     td.setAttribute('data-label', label);
     return td;
   }
@@ -611,9 +652,12 @@
 
         var dash = { dashWhenZero: true };
         row.appendChild(numCell('Sales', day.sale, dash));
-        row.appendChild(numCell('Husk sold', day.huskSell, dash));
-        row.appendChild(numCell('Oil cake', day.oilcakeSell, dash));
-        row.appendChild(numCell('Husk bought', day.huskBuy, dash));
+        row.appendChild(numCell('Husk sold', day.huskSell,
+          { dashWhenZero: true, qtyKg: day.huskSellQty }));
+        row.appendChild(numCell('Oil cake', day.oilcakeSell,
+          { dashWhenZero: true, qtyKg: day.oilcakeSellQty }));
+        row.appendChild(numCell('Husk bought', day.huskBuy,
+          { dashWhenZero: true, qtyKg: day.huskBuyQty }));
         row.appendChild(numCell('Expenses', day.expense, dash));
 
         body.appendChild(row);
@@ -634,9 +678,9 @@
     ttr.appendChild(totalNet);
 
     ttr.appendChild(numCell('Sales', p.revenue.sale));
-    ttr.appendChild(numCell('Husk sold', p.revenue.huskSell));
-    ttr.appendChild(numCell('Oil cake', p.revenue.oilcakeSell));
-    ttr.appendChild(numCell('Husk bought', p.costs.huskBuy));
+    ttr.appendChild(numCell('Husk sold', p.revenue.huskSell, { qtyKg: report.totals.huskSellQty }));
+    ttr.appendChild(numCell('Oil cake', p.revenue.oilcakeSell, { qtyKg: report.totals.oilcakeSellQty }));
+    ttr.appendChild(numCell('Husk bought', p.costs.huskBuy, { qtyKg: report.totals.huskBuyQty }));
     ttr.appendChild(numCell('Expenses', p.costs.expense));
 
     foot.appendChild(ttr);
@@ -647,8 +691,16 @@
     box.textContent = '';
 
     var byType = report.pnl.costs.byExpenseType;
+
+    // Standard kinds first, in their fixed order, then any custom names the
+    // user typed - those must never be dropped from the printed statement.
     var present = C.EXPENSE_TYPES.filter(function (t) {
       return byType[t] && byType[t] > 0;
+    });
+    Object.keys(byType).forEach(function (name) {
+      if (C.EXPENSE_TYPES.indexOf(name) > -1) return;
+      if (!byType[name] || byType[name] <= 0) return;
+      present.push(name);
     });
     if (!present.length) return;
 
@@ -727,6 +779,16 @@
       var metaBits = [];
       var rel = relativeDayLabel(entry.date);
       metaBits.push(rel || prettyDate(entry.date));
+
+      // quantity x rate, so the mill can see how the figure was reached
+      if (typeof entry.qtyKg === 'number') {
+        var qtyText = C.formatQuantity(entry.qtyKg) + ' kg';
+        if (typeof entry.ratePaise === 'number') {
+          qtyText += ' \u00D7 ' + C.formatRate(entry.ratePaise) + '/kg';
+        }
+        metaBits.push(qtyText);
+      }
+
       if (entry.note) metaBits.push(entry.note);
       main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
 
@@ -758,6 +820,8 @@
     renderToday();
     renderReport();
     renderEntryList();
+    // custom expense names are derived from the data, so rebuild the chips
+    buildExpenseChips();
     // Keep the statement month valid: if its records were all deleted,
     // fall back to the newest month that still has data.
     if (!state.statementMonth) state.statementMonth = initialMonthKey();
@@ -801,6 +865,87 @@
 
     var showExpense = state.draftType === 'expense';
     $('#expense-type-fieldset').hidden = !showExpense;
+
+    syncMeasureFields();
+  }
+
+  /**
+   * Show quantity (and rate) only for the types that use them, and decide
+   * whether the amount is typed by hand or computed from qty x rate.
+   */
+  function syncMeasureFields() {
+    var measure = C.measureFor(state.draftType);
+    var box = $('#measure-fields');
+    var amountInput = $('#input-amount');
+    var amountLabel = $('#amount-label');
+    var hint = $('#amount-hint');
+
+    if (!measure) {
+      box.hidden = true;
+      amountInput.readOnly = false;
+      amountInput.classList.remove('is-computed');
+      amountLabel.textContent = 'Amount';
+      hint.hidden = true;
+      return;
+    }
+
+    box.hidden = false;
+    $('#qty-unit').textContent = measure.unit;
+    $('#rate-field').hidden = !measure.rate;
+
+    if (measure.rate) {
+      // husk: amount is derived, so the field is read-only to avoid
+      // the total disagreeing with qty x rate
+      amountLabel.textContent = 'Amount (calculated)';
+      amountInput.readOnly = true;
+      amountInput.classList.add('is-computed');
+      hint.hidden = false;
+      hint.textContent = 'Quantity × Rate';
+    } else {
+      // oil cake: quantity is recorded but the money is entered directly
+      amountLabel.textContent = 'Amount';
+      amountInput.readOnly = false;
+      amountInput.classList.remove('is-computed');
+      hint.hidden = true;
+    }
+
+    recalculateAmount();
+  }
+
+  /** Fill the amount from quantity x rate for the types that support it. */
+  function recalculateAmount() {
+    var measure = C.measureFor(state.draftType);
+    if (!measure || !measure.rate) return;
+
+    var qty = C.parseQuantity($('#input-qty').value);
+    var rate = C.parseRatePaise($('#input-rate').value);
+
+    if (qty === null || rate === null || qty <= 0) {
+      $('#input-amount').value = '';
+      return;
+    }
+
+    var paise = C.amountFromQtyRate(qty, rate);
+    $('#input-amount').value = paise === null ? '' : (paise / 100).toFixed(2);
+    clearAmountError();
+  }
+
+  /** Extra names the user has invented, newest first, deduped. */
+  function customExpenseNames() {
+    var seen = {};
+    var out = [];
+    // newest first so a just-added name is a single tap next time
+    for (var i = state.entries.length - 1; i >= 0; i--) {
+      var e = state.entries[i];
+      if (e.type !== 'expense') continue;
+      var name = C.sanitizeExpenseLabel(e.expenseType);
+      if (!name) continue;
+      if (C.EXPENSE_TYPES.indexOf(name) > -1) continue; // already a standard chip
+      if (seen[name]) continue;
+      seen[name] = true;
+      out.push(name);
+    }
+    return out;
   }
 
   function buildExpenseChips() {
@@ -818,15 +963,43 @@
       });
       row.appendChild(chip);
     });
+
+    // Any custom names already used, so they can be re-picked in one tap.
+    customExpenseNames().forEach(function (name) {
+      var chip = el('button', 'chip chip-custom', name);
+      chip.type = 'button';
+      chip.setAttribute('data-expense-type', name);
+      chip.setAttribute('role', 'radio');
+      chip.title = 'Your own expense name';
+      chip.addEventListener('click', function () {
+        state.draftExpenseType = name;
+        syncExpenseSelection();
+      });
+      row.appendChild(chip);
+    });
+
     syncExpenseSelection();
   }
 
   function syncExpenseSelection() {
+    var isOther = state.draftExpenseType === C.CUSTOM_EXPENSE_TYPE;
+
     $$('#expense-types .chip').forEach(function (chip) {
       var selected = chip.getAttribute('data-expense-type') === state.draftExpenseType;
       chip.classList.toggle('is-selected', selected);
       chip.setAttribute('aria-checked', selected ? 'true' : 'false');
     });
+
+    // "Other" reveals a free-text name. A previously typed name is kept so
+    // toggling between chips does not lose it.
+    var wrap = $('#custom-name-wrap');
+    if (wrap) {
+      wrap.hidden = !isOther;
+      if (isOther) {
+        var input = $('#input-custom-name');
+        if (input && !input.value) input.value = state.draftCustomName || '';
+      }
+    }
   }
 
   function openModal(type, entryId) {
@@ -838,7 +1011,12 @@
 
     amountInput.value = '';
     noteInput.value = '';
+    $('#input-qty').value = '';
+    $('#input-rate').value = '';
+    $('#input-custom-name').value = '';
+    state.draftCustomName = '';
     clearAmountError();
+    clearMeasureErrors();
 
     if (entryId) {
       var entry = state.entries.filter(function (e) { return e.id === entryId; })[0];
@@ -850,6 +1028,19 @@
       amountInput.value = (entry.paise / 100).toFixed(2);
       dateInput.value = entry.date;
       noteInput.value = entry.note || '';
+
+      if (typeof entry.qtyKg === 'number' && isFinite(entry.qtyKg)) {
+        $('#input-qty').value = C.formatQuantity(entry.qtyKg);
+      }
+      if (typeof entry.ratePaise === 'number' && isFinite(entry.ratePaise)) {
+        $('#input-rate').value = (entry.ratePaise / 100).toFixed(2);
+      }
+      // a custom expense name must be restored into the text box
+      if (entry.type === 'expense' &&
+          C.EXPENSE_TYPES.indexOf(entry.expenseType) === -1) {
+        state.draftCustomName = entry.expenseType;
+        $('#input-custom-name').value = entry.expenseType;
+      }
 
       $('#modal-title').textContent = 'Edit record';
       $('#btn-delete').hidden = false;
@@ -874,7 +1065,10 @@
     // focus after the sheet slides in, but not on touch (avoids the
     // keyboard covering the sheet on small phones)
     setTimeout(function () {
-      if (window.matchMedia('(min-width: 560px)').matches) amountInput.focus();
+      var wide = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-width: 560px)').matches
+        : window.innerWidth >= 560;
+      if (wide) amountInput.focus();
     }, 320);
   }
 
@@ -887,6 +1081,16 @@
   function clearAmountError() {
     $('#amount-error').textContent = '';
     $('.amount-wrap').classList.remove('is-invalid');
+  }
+
+  function clearMeasureErrors() {
+    ['#qty-error', '#rate-error'].forEach(function (sel) {
+      var node = $(sel);
+      if (node) node.textContent = '';
+    });
+    $$('.suffix-wrap.is-invalid').forEach(function (n) {
+      n.classList.remove('is-invalid');
+    });
   }
 
   function showAmountError(message) {
@@ -902,28 +1106,91 @@
   function handleSubmit(evt) {
     evt.preventDefault();
 
-    var rawAmount = $('#input-amount').value;
-    var paise = C.parseAmountToPaise(rawAmount);
-
-    if (paise === null) {
-      showAmountError(rawAmount.trim() === ''
-        ? 'Enter an amount'
-        : 'Use numbers only, e.g. 1250 or 1250.50');
-      return;
-    }
-    if (paise <= 0) {
-      showAmountError('Amount must be more than zero');
-      return;
-    }
-    if (paise > 100000000 * 100) { // ₹10 crore sanity ceiling
-      showAmountError('That amount looks too large');
-      return;
-    }
+    var paise = null;
 
     var date = $('#input-date').value;
     if (!C.isValidIso(date)) {
       toast('Please choose a valid date', true);
       return;
+    }
+
+    // --- quantity / rate first (only for the types that use them) ---
+    // These must be validated BEFORE the amount: for husk the amount field
+    // is read-only and derived from them, so complaining about it first
+    // would point the user at a field they cannot type in.
+    var measure = C.measureFor(state.draftType);
+    var qtyKg;
+    var ratePaise;
+
+    clearMeasureErrors();
+
+    if (measure) {
+      qtyKg = C.parseQuantity($('#input-qty').value);
+      if (qtyKg === null || qtyKg <= 0) {
+        $('#qty-error').textContent = $('#input-qty').value.trim() === ''
+          ? 'Enter the quantity'
+          : 'Use numbers only, e.g. 1250 or 1250.5';
+        $('#input-qty').closest('.suffix-wrap').classList.add('is-invalid');
+        $('#input-qty').focus();
+        return;
+      }
+
+      if (measure.rate) {
+        ratePaise = C.parseRatePaise($('#input-rate').value);
+        if (ratePaise === null || ratePaise <= 0) {
+          $('#rate-error').textContent = $('#input-rate').value.trim() === ''
+            ? 'Enter the rate per kg'
+            : 'Use numbers only, e.g. 12.50';
+          $('#input-rate').closest('.suffix-wrap').classList.add('is-invalid');
+          $('#input-rate').focus();
+          return;
+        }
+
+        // The amount is always qty x rate - never trust a stale field value.
+        var computed = C.amountFromQtyRate(qtyKg, ratePaise);
+        if (computed === null || computed <= 0) {
+          showAmountError('Quantity and rate give an amount of zero');
+          return;
+        }
+        paise = computed;
+      }
+    }
+
+    // --- amount, for everything not derived from a rate ---
+    if (paise === null) {
+      var rawAmount = $('#input-amount').value;
+      paise = C.parseAmountToPaise(rawAmount);
+
+      if (paise === null) {
+        showAmountError(rawAmount.trim() === ''
+          ? 'Enter an amount'
+          : 'Use numbers only, e.g. 1250 or 1250.50');
+        return;
+      }
+      if (paise <= 0) {
+        showAmountError('Amount must be more than zero');
+        return;
+      }
+      if (paise > 100000000 * 100) { // ₹10 crore sanity ceiling
+        showAmountError('That amount looks too large');
+        return;
+      }
+    }
+
+    // --- custom expense name ---
+    var expenseType = null;
+    if (state.draftType === 'expense') {
+      if (state.draftExpenseType === C.CUSTOM_EXPENSE_TYPE) {
+        var typed = C.sanitizeExpenseLabel($('#input-custom-name').value);
+        if (!typed) {
+          toast('Type a name for this expense, or pick another kind', true);
+          $('#input-custom-name').focus();
+          return;
+        }
+        expenseType = typed;
+      } else {
+        expenseType = state.draftExpenseType;
+      }
     }
 
     var note = $('#input-note').value.trim().slice(0, 120);
@@ -938,10 +1205,11 @@
         target.date = date;
         target.note = note || undefined;
         if (state.draftType === 'expense') {
-          target.expenseType = state.draftExpenseType;
+          target.expenseType = expenseType;
         } else {
           delete target.expenseType;
         }
+        setMeasureFields(target, qtyKg, ratePaise);
       }
       saveEntries();
       toast('Record updated');
@@ -954,8 +1222,9 @@
         createdAt: Date.now()
       };
       if (state.draftType === 'expense') {
-        entry.expenseType = state.draftExpenseType;
+        entry.expenseType = expenseType;
       }
+      setMeasureFields(entry, qtyKg, ratePaise);
       if (note) entry.note = note;
 
       state.entries.push(entry);
@@ -969,6 +1238,21 @@
 
     if (!state.storageOk) {
       toast('Saved for now, but this device could not store it', true);
+    }
+  }
+
+  /** Attach or clear quantity/rate on an entry, so edits never leave strays. */
+  function setMeasureFields(entry, qtyKg, ratePaise) {
+    if (typeof qtyKg === 'number' && isFinite(qtyKg) && qtyKg > 0) {
+      entry.qtyKg = qtyKg;
+    } else {
+      delete entry.qtyKg;
+    }
+
+    if (typeof ratePaise === 'number' && isFinite(ratePaise) && ratePaise > 0) {
+      entry.ratePaise = ratePaise;
+    } else {
+      delete entry.ratePaise;
     }
   }
 
@@ -1226,6 +1510,23 @@
     // clear the error as soon as the user starts fixing the amount
     $('#input-amount').addEventListener('input', function () {
       if ($('#amount-error').textContent) clearAmountError();
+    });
+
+    // quantity/rate drive the amount live for husk entries
+    $('#input-qty').addEventListener('input', function () {
+      $('#qty-error').textContent = '';
+      this.closest('.suffix-wrap').classList.remove('is-invalid');
+      recalculateAmount();
+    });
+    $('#input-rate').addEventListener('input', function () {
+      $('#rate-error').textContent = '';
+      this.closest('.suffix-wrap').classList.remove('is-invalid');
+      recalculateAmount();
+    });
+
+    // remember a typed custom name so it survives chip switching
+    $('#input-custom-name').addEventListener('input', function () {
+      state.draftCustomName = this.value;
     });
 
     // range tabs

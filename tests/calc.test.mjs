@@ -215,9 +215,10 @@ test('CSV escapes commas and quotes in notes', () => {
       note: 'Bus, auto "return"' }
   ]);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'Date,Type,Expense Type,Amount (Rs),Note');
+  assert.equal(lines[0],
+    'Date,Type,Expense Type,Quantity (kg),Rate (Rs/kg),Amount (Rs),Note');
   assert.ok(lines[1].includes('"Bus, auto ""return"""'));
-  assert.ok(lines[1].startsWith('2026-12-01,Expense,Travel,250.00,'));
+  assert.ok(lines[1].startsWith('2026-12-01,Expense,Travel,,,250.00,'));
 });
 
 /* ---------------------------------------------------------------- *
@@ -305,8 +306,125 @@ test('monthly CSV has one row per day plus totals', () => {
   ];
   const rep = calc.monthlyReport(entries, '2026-12');
   const lines = calc.monthlyReportCsv(rep).split('\r\n');
-  assert.equal(lines[0], 'Date,Sales,Husk sold,Oil cake sold,Husk bought,Expenses,Net');
+  assert.equal(lines[0],
+    'Date,Sales,Husk sold,Oil cake sold,Husk bought,Expenses,Net,' +
+    'Husk sold (kg),Husk bought (kg),Oil cake sold (kg)');
   assert.equal(lines.length, rep.days.length + 2); // header + days + total
   assert.ok(lines[1].startsWith('2026-12-01,1000.00,0.00,0.00,200.00,0.00,800.00'));
-  assert.ok(lines[lines.length - 1].startsWith('TOTAL,1000.00,0.00,300.00,200.00,0.00,1100.00'));
+  assert.ok(lines[lines.length - 1]
+    .startsWith('TOTAL,1000.00,0.00,300.00,200.00,0.00,1100.00'));
+  // every row must have the same number of columns
+  const width = lines[0].split(',').length;
+  lines.forEach((l) => assert.equal(l.split(',').length, width,
+    'ragged CSV row: ' + l));
+});
+
+/* ---------------------------------------------------------------- *
+ * Quantity, rate and custom expense names
+ * ---------------------------------------------------------------- */
+
+const R2 = (rupees) => rupees * 100;
+
+test('parses quantities with up to 3 decimals, rejects more', () => {
+  assert.equal(calc.parseQuantity('1250'), 1250);
+  assert.equal(calc.parseQuantity('1250.5'), 1250.5);
+  assert.equal(calc.parseQuantity('0.75'), 0.75);
+  assert.equal(calc.parseQuantity('1,250.25'), 1250.25);
+  for (const bad of ['', 'abc', '-5', '1.2345', '1..2', null]) {
+    assert.equal(calc.parseQuantity(bad), null, 'should reject ' + String(bad));
+  }
+});
+
+test('parses rates into integer paise per kg', () => {
+  assert.equal(calc.parseRatePaise('12.50'), R2(12.5));
+  assert.equal(calc.parseRatePaise('1250'), R2(1250));
+  assert.equal(calc.parseRatePaise('0.05'), 5);
+  assert.equal(calc.parseRatePaise('12.505'), null); // 3 decimals not allowed
+  assert.equal(calc.parseRatePaise('abc'), null);
+});
+
+test('amount = quantity x rate, rounded once to whole paise', () => {
+  assert.equal(calc.amountFromQtyRate(3, R2(12.5)), R2(37.5));
+  assert.equal(calc.amountFromQtyRate(1250, R2(12.5)), R2(15625));
+  // 0.333 kg x 100.00 = 33.30 exactly (one rounding, not accumulated)
+  assert.equal(calc.amountFromQtyRate(0.333, R2(100)), 3330);
+  // guard rails
+  assert.equal(calc.amountFromQtyRate(0, 1000), null);
+  assert.equal(calc.amountFromQtyRate(-5, 1000), null);
+  assert.equal(calc.amountFromQtyRate(null, 1000), null);
+});
+
+test('a day of husk trades reconciles to the paisa', () => {
+  // 1250 kg sold at 12.50, 600 kg bought at 12.50, 2500 kg oil cake
+  const entries = [
+    { date: '2026-12-01', type: 'husk-sell', paise: calc.amountFromQtyRate(1250, R2(12.5)),
+      qtyKg: 1250, ratePaise: R2(12.5) },
+    { date: '2026-12-01', type: 'husk-buy', paise: calc.amountFromQtyRate(600, R2(12.5)),
+      qtyKg: 600, ratePaise: R2(12.5) },
+    { date: '2026-12-01', type: 'oilcake-sell', paise: R2(5000), qtyKg: 2500 }
+  ];
+  const p = calc.computePnl(entries);
+  assert.equal(p.revenue.huskSell, R2(15625));
+  assert.equal(p.costs.huskBuy, R2(7500));
+  assert.equal(p.net, R2(13125));
+});
+
+test('formats quantities without trailing zeros', () => {
+  assert.equal(calc.formatQuantity(1250), '1,250');
+  assert.equal(calc.formatQuantity(1250.5), '1,250.5');
+  assert.equal(calc.formatQuantity(0.75), '0.75');
+  assert.equal(calc.formatQuantity(12345.25), '12,345.25');
+});
+
+test('measures are declared per category', () => {
+  assert.deepEqual(calc.measureFor('husk-sell'), {
+    qty: true, rate: true, unit: 'kg', qtyLabel: 'Quantity of husk sold'
+  });
+  assert.equal(calc.measureFor('husk-buy').rate, true);
+  assert.equal(calc.measureFor('oilcake-sell').rate, false); // qty only
+  assert.equal(calc.measureFor('sale'), null);
+  assert.equal(calc.measureFor('expense'), null);
+});
+
+test('custom expense names are sanitised', () => {
+  assert.equal(calc.sanitizeExpenseLabel('  tractor   repair '), 'tractor repair');
+  assert.equal(calc.sanitizeExpenseLabel('Diesel:'), 'Diesel');
+  assert.equal(calc.sanitizeExpenseLabel(''), '');
+  assert.equal(calc.sanitizeExpenseLabel('   '), '');
+  assert.equal(calc.sanitizeExpenseLabel(null), '');
+  assert.equal(calc.sanitizeExpenseLabel('x'.repeat(80)).length,
+    calc.MAX_CUSTOM_EXPENSE_LEN);
+});
+
+test('a custom expense name groups its own line in the P&L', () => {
+  const p = calc.computePnl([
+    { date: '2026-12-01', type: 'expense', paise: R2(500), expenseType: 'Diesel' },
+    { date: '2026-12-01', type: 'expense', paise: R2(250), expenseType: 'Diesel' },
+    { date: '2026-12-01', type: 'expense', paise: R2(100), expenseType: 'Electricity' }
+  ]);
+  assert.equal(p.costs.byExpenseType.Diesel, R2(750));
+  assert.equal(p.costs.byExpenseType.Electricity, R2(100));
+  assert.equal(p.costs.expense, R2(850));
+});
+
+test('monthly report totals the quantities', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'husk-sell', paise: 100, qtyKg: 1250 },
+    { date: '2026-12-02', type: 'husk-sell', paise: 100, qtyKg: 750.5 },
+    { date: '2026-12-01', type: 'husk-buy', paise: 100, qtyKg: 600 },
+    { date: '2026-12-01', type: 'oilcake-sell', paise: 100, qtyKg: 2500 }
+  ];
+  const rep = calc.monthlyReport(entries, '2026-12');
+  assert.equal(rep.totals.huskSellQty, 2000.5);
+  assert.equal(rep.totals.huskBuyQty, 600);
+  assert.equal(rep.totals.oilcakeSellQty, 2500);
+});
+
+test('entries without a quantity do not break totals', () => {
+  const rep = calc.monthlyReport([
+    { date: '2026-12-01', type: 'husk-sell', paise: R2(500) } // no qtyKg
+  ], '2026-12');
+  assert.equal(rep.totals.huskSellQty, 0);
+  assert.equal(rep.pnl.revenue.huskSell, R2(500));
+  assert.ok(!/NaN/.test(calc.monthlyReportCsv(rep)));
 });

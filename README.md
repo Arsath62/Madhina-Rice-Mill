@@ -18,7 +18,30 @@ Five categories, deliberately kept small:
 | **Husk sold** | Money in | Money received for rice husk |
 | **Oil cake sold** | Money in | Money received for coconut oil cake |
 | **Husk bought** | Money out | Money paid for rice husk |
-| **Expense** | Money out | Electricity, Mechanic, Service, Travel, Other |
+| **Expense** | Money out | Electricity, Mechanic, Service, Travel, Other, or your own name |
+
+### Quantity and rate
+
+Husk and oil cake records also capture **how much**, not just how much money:
+
+| Category | Quantity | Rate | Amount |
+|---|---|---|---|
+| Husk sold | required (kg) | required (₹/kg) | **calculated** = qty × rate |
+| Husk bought | required (kg) | required (₹/kg) | **calculated** = qty × rate |
+| Oil cake sold | required (kg) | — | entered directly |
+| Sales / Expense | — | — | entered directly |
+
+For husk the amount field is read-only and fills in as you type, so the money
+can never disagree with the weight and rate. Quantities accept up to three
+decimals (grams); totals are shown in kg throughout the app, the statement and
+the CSV exports.
+
+### Your own expense names
+
+Pick **Other** and type a name — "Diesel", "Tractor hire", "Weighbridge fee".
+It is saved as its own line in the P&L, and next time it appears as a
+ready-made chip so it takes one tap. Names are trimmed and capped at 24
+characters.
 
 Husk buying and husk selling are tracked **separately on opposite sides**, so
 the report shows true gross figures instead of silently netting them.
@@ -130,8 +153,8 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 `.github/workflows/ci.yml` runs on every push and pull request to `main`:
 
 1. `npm ci` (reproducible install from `package-lock.json`)
-2. the 27 unit tests
-3. the 30 jsdom UI checks
+2. the 37 unit tests
+3. the 42 jsdom UI checks
 4. a guard that every shipped file exists and parses (`node --check`,
    `JSON.parse` on the manifest), so a broken file cannot reach `main`
 5. a check that all three icons are present
@@ -145,8 +168,8 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `index.html` | Markup and layout skeleton. |
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
-| `tests/calc.test.mjs` | Unit tests for the money engine (27 tests). |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI (30 checks). |
+| `tests/calc.test.mjs` | Unit tests for the money engine (37 tests). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (42 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM
@@ -174,6 +197,16 @@ there.
 ```
 
 `type` is one of `sale`, `husk-sell`, `oilcake-sell`, `husk-buy`, `expense`.
+
+Husk and oil-cake records also carry:
+
+```json
+{ "type": "husk-sell", "paise": 1562500, "qtyKg": 1250, "ratePaise": 1250 }
+```
+
+`ratePaise` is paise per kg. `expenseType` may be a standard kind
+(`Electricity`, `Mechanic`, `Service`, `Travel`, `Other`) or any custom name
+the user typed; custom names are kept rather than coerced to `Other`.
 Restored files are sanitised: records with an unknown type, an invalid date
 or a negative/non-numeric amount are dropped rather than corrupting the P&L.
 
