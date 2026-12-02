@@ -402,6 +402,127 @@ check('month CSV export is well formed', () => {
   lines.forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in month csv: ' + l));
 });
 
+console.log('\n--- Backdated records must stay visible ---');
+
+/**
+ * These checks need a clean slate: the shared fixture above already contains
+ * records for today, which would mask the "today is empty" states we care
+ * about. Build a throwaway app instance per scenario instead.
+ */
+function freshApp(entries) {
+  const a = new JSDOM(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), {
+    runScripts: 'outside-only', url: 'https://mill.example/'
+  });
+  const w = a.window;
+  w.localStorage.setItem('madhina-rice-mill:v1',
+    JSON.stringify({ version: 1, entries: entries || [] }));
+  w.eval(calcSrc);
+  w.eval(appSrc);
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
+  return w;
+}
+
+function addTo(w, type, amount, date) {
+  const d = w.document;
+  d.querySelector(`.quick-btn[data-type="${type}"]`)
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  d.querySelector('#input-amount').value = String(amount);
+  if (date) d.querySelector('#input-date').value = date;
+  d.querySelector('#entry-form')
+    .dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+}
+
+check('a record saved for YESTERDAY appears in the list at once', () => {
+  const w = freshApp([]);
+  const yest = w.RiceMillCalc.addDaysIso(w.RiceMillCalc.todayIso(), -1);
+  addTo(w, 'sale', 1750, yest);
+  assert.ok(/1,750/.test(w.document.querySelector('#entry-list').textContent),
+    "yesterday's record vanished from the list after saving");
+});
+
+check('a record saved into LAST MONTH is revealed, not hidden', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonthDate = C.addDaysIso(C.monthBounds(today).from, -1);
+
+  addTo(w, 'sale', 999, lastMonthDate);
+
+  const d = w.document;
+  assert.ok(/999/.test(d.querySelector('#entry-list').textContent),
+    "last month's record did not appear in the list");
+  assert.equal(d.querySelector('#statement-month').textContent,
+    C.monthLabelLong(C.monthKeyOf(lastMonthDate)),
+    'statement did not follow the saved date');
+});
+
+check('today card explains that records exist on other days', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const yest = C.addDaysIso(C.todayIso(), -1);
+  addTo(w, 'sale', 1750, yest);
+
+  const d = w.document;
+  // today genuinely has nothing, so the hero stays a dash
+  assert.equal(d.querySelector('#today-net').textContent, '\u2014');
+  assert.ok(/other day/.test(d.querySelector('#today-net-sub').textContent),
+    'no hint that records exist elsewhere');
+  assert.equal(d.querySelector('#btn-show-all').hidden, false,
+    'show-all button should be offered');
+});
+
+check('the show-all button widens the view to every record', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 1750, C.addDaysIso(C.todayIso(), -1));
+
+  const d = w.document;
+  d.querySelector('#btn-show-all').dispatchEvent(new w.Event('click', { bubbles: true }));
+  const active = d.querySelector('.range-tab.is-active');
+  assert.ok(active && active.getAttribute('data-range') === 'all',
+    'should switch to the All period');
+  assert.ok(/1,750/.test(d.querySelector('#entry-list').textContent),
+    'the record should be listed after widening');
+});
+
+check('a record saved for TODAY needs no period switch', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 500, today);
+
+  const d = w.document;
+  assert.ok(/500/.test(d.querySelector('#entry-list').textContent), 'today record not listed');
+  assert.equal(d.querySelector('.range-tab.is-active').getAttribute('data-range'),
+    'thisMonth', 'default period should be untouched');
+  assert.equal(d.querySelector('#today-net').textContent, '\u20B9500.00');
+});
+
+check('a custom range is widened rather than discarded', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const d = w.document;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 100, today);
+
+  // user picks a narrow custom window
+  const from = d.querySelector('#range-from');
+  const to = d.querySelector('#range-to');
+  from.value = today; to.value = today;
+  from.dispatchEvent(new w.Event('change', { bubbles: true }));
+
+  // then saves a record well outside it
+  const old = C.addDaysIso(today, -45);
+  addTo(w, 'sale', 777, old);
+
+  assert.ok(/777/.test(d.querySelector('#entry-list').textContent),
+    'out-of-range record must be revealed');
+  // both the old window and the new date stay visible
+  assert.ok(/100/.test(d.querySelector('#entry-list').textContent),
+    'the existing record should not be dropped from view');
+});
+
 console.log('\n--- Quantity, rate and custom expense names ---');
 
 check('husk shows quantity AND rate, and derives the amount', () => {

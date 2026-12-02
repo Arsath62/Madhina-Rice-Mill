@@ -296,9 +296,25 @@
     $('#today-costs').textContent = formatMoney(pnl.costs.total);
     $('#today-count').textContent = String(entries.length);
 
+    // If today is empty but records exist on other days, say where they are
+    // and offer a one-tap way to see them. Without this, saving a backdated
+    // entry looks like it vanished: the list stays on the current period.
+    var showAll = $('#btn-show-all');
+    if (showAll) {
+      var otherDays = state.entries.filter(function (e) { return e.date !== today; });
+      showAll.hidden = !(!hasEntries && otherDays.length > 0);
+    }
+
     var sub = $('#today-net-sub');
     if (!hasEntries) {
-      sub.textContent = 'No records yet today';
+      var elsewhere = state.entries.filter(function (e) { return e.date !== today; });
+      if (elsewhere.length) {
+        sub.textContent = elsewhere.length + (elsewhere.length === 1
+          ? ' record on another day — see below'
+          : ' records on other days — see below');
+      } else {
+        sub.textContent = 'No records yet today';
+      }
     } else if (pnl.net > 0) {
       sub.textContent = 'Profit today';
     } else if (pnl.net < 0) {
@@ -1233,12 +1249,51 @@
     }
 
     closeModal();
+    revealDate(date);
     refresh();
     bumpToday();
 
     if (!state.storageOk) {
       toast('Saved for now, but this device could not store it', true);
     }
+  }
+
+  /**
+   * Make sure a record on `date` is actually visible after saving.
+   *
+   * Saving a backdated entry used to leave the report period unchanged, so
+   * the new record did not appear anywhere and looked lost. If the date falls
+   * outside the current period, widen the period to cover it.
+   */
+  function revealDate(date) {
+    var r = currentRange();
+    if (date >= r.from && date <= r.to) return;   // already visible
+
+    // A custom range becomes an explicit range spanning both periods, so the
+    // user's own choice is respected rather than silently discarded.
+    if (state.customFrom && state.customTo) {
+      state.customFrom = date < r.from ? date : r.from;
+      state.customTo = date > r.to ? date : r.to;
+      return;
+    }
+
+    // Otherwise jump to the preset that contains the new date. "This month"
+    // is preferred because it is the most useful anchor for a mill.
+    var month = C.monthKeyBounds(C.monthKeyOf(date));
+    var thisMonth = C.presetRange('thisMonth', C.todayIso());
+    if (date >= thisMonth.from && date <= thisMonth.to) {
+      state.rangeKey = 'thisMonth';
+    } else if (date >= month.from && date <= month.to) {
+      state.rangeKey = 'lastMonth';
+    } else {
+      state.rangeKey = 'all';
+      state.customFrom = null;
+      state.customTo = null;
+    }
+
+    // The monthly statement must follow too, or it would still show a month
+    // that has nothing to do with what was just saved.
+    state.statementMonth = C.monthKeyOf(date);
   }
 
   /** Attach or clear quantity/rate on an entry, so edits never leave strays. */
@@ -1490,6 +1545,14 @@
     addRippleTo($('#btn-add-today'));
     addRippleTo($('#fab'));
     $('#btn-add-today').addEventListener('click', function () { openModal('sale'); });
+    $('#btn-show-all').addEventListener('click', function () {
+      // clear any custom range so "All" really means all
+      state.customFrom = null;
+      state.customTo = null;
+      state.rangeKey = 'all';
+      refresh();
+      $('#entries-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     $('#fab').addEventListener('click', function () { openModal('sale'); });
 
     $('#btn-export').addEventListener('click', exportCurrentCsv);
