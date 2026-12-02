@@ -1225,6 +1225,8 @@ input[type="date"]:focus, input[type="text"]:focus {
   /* Printing always prints the month sheet, whichever screen is on. */
   .screen { display: none !important; }
   .screen[data-screen="statement"] { display: block !important; }
+  .ledger-card, #entry-months, .btn-load-more, .export-preview,
+  .export-dates, .export-presets, #export-preview { display: none !important; }
   .screen-tabs, .screen-tab { display: none !important; }
   .statement { display: block !important; }
 
@@ -1750,4 +1752,305 @@ input[type="date"]:focus, input[type="text"]:focus {
   .donut { width: 180px; height: 180px; }
   .ledger-total dd { font-size: .875rem; }
   .day-in, .day-out { display: none; }
+}
+
+/* ==================================================================
+   Records header: counts, search, filters, load-more
+   ================================================================== */
+
+.ledger-card { padding-bottom: 12px; }
+
+.ledger-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ledger-count {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--ink-900);
+}
+
+.ledger-sub {
+  margin: 2px 0 0;
+  font-size: .8125rem;
+  color: var(--ink-500);
+}
+
+.ledger-sum {
+  flex: 0 0 auto;
+  font-size: .75rem;
+  font-weight: 800;
+  color: var(--green-700);
+  background: var(--green-100);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.ledger-sum:empty { display: none; }
+
+.search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  font-size: .875rem;
+  pointer-events: none;
+  opacity: .6;
+}
+
+.search-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 40px 10px 34px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  font: inherit;
+  font-size: .9375rem;
+  color: var(--ink-900);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--green-600);
+  background: var(--card);
+  box-shadow: 0 0 0 3px rgba(21, 115, 71, .12);
+}
+
+.search-input::-webkit-search-cancel-button { display: none; }
+
+.search-clear {
+  position: absolute;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--ink-700);
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.filter-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.filter-row::-webkit-scrollbar { display: none; }
+
+.filter-chip {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-700);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s var(--ease), color .16s var(--ease),
+              border-color .16s var(--ease), transform .16s var(--ease);
+}
+
+.filter-chip:active { transform: scale(.96); }
+
+.filter-chip.is-active {
+  background: var(--green-700);
+  border-color: var(--green-700);
+  color: #fff;
+}
+
+.btn-load-more { margin: 4px 0 12px; }
+
+/* ---- month group heading (the all-records list) ---- */
+
+.month-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 16px 8px;
+  position: sticky;
+  top: calc(56px + 44px);
+  z-index: 1;
+  background: var(--paper);
+}
+
+.month-head-label {
+  font-size: .875rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+  color: var(--green-800);
+  flex: 1 1 auto;
+}
+
+.month-head-count {
+  font-size: .6875rem;
+  font-weight: 700;
+  color: var(--ink-500);
+  white-space: nowrap;
+}
+
+.month-head-net {
+  font-size: .8125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-600);
+  white-space: nowrap;
+}
+
+.month-head-net.is-loss { color: var(--red-600); }
+
+.month-head-tag {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--green-700);
+  background: var(--green-100);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+/* the groups sit on cards, outside the ledger card */
+#entry-months .entry-list {
+  margin: 0 0 12px;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+#entry-months .entry {
+  border-radius: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--line);
+}
+
+#entry-months li:last-child .entry { border-bottom: 0; }
+
+/* ==================================================================
+   Share screen
+   ================================================================== */
+
+.export-presets { margin-bottom: 12px; }
+
+.export-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.export-preview {
+  margin: 10px 0 14px;
+  padding: 14px;
+  background: var(--paper);
+  border-radius: var(--radius-sm);
+}
+
+.export-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.export-preview-label {
+  font-size: .875rem;
+  font-weight: 800;
+  color: var(--ink-900);
+}
+
+.export-preview-days {
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--ink-500);
+  white-space: nowrap;
+}
+
+.export-figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.export-figure {
+  background: var(--card);
+  border-radius: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+}
+
+.export-figure dt {
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.export-figure dd {
+  margin: 3px 0 0;
+  font-size: .875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-figure.is-in dd  { color: var(--green-600); }
+.export-figure.is-out dd { color: var(--red-600); }
+
+.export-sample { list-style: none; margin: 0; padding: 0; }
+
+.export-sample li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: .8125rem;
+  color: var(--ink-700);
+}
+
+.export-sample-date { font-weight: 600; }
+
+.export-sample-net {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-600);
+}
+
+.export-sample-net.is-loss { color: var(--red-600); }
+
+.export-sample-more {
+  color: var(--ink-500);
+  font-style: italic;
+}
+
+#export-note { margin: 8px 0 0; }
+
+@media (max-width: 420px) {
+  .export-figures { grid-template-columns: 1fr 1fr; }
+  .export-figures .export-figure:last-child { grid-column: 1 / -1; }
 }

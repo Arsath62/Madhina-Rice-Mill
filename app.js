@@ -1,3 +1,5 @@
+'use strict';
+var APP_BUILD = 'v7 - 2026-12-02';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -33,7 +35,13 @@
     ledgerMonth: null,      // 'YYYY-MM' shown in the Records ledger
     statsMonth: null,       // 'YYYY-MM' shown in Stats
     statsSide: 'costs',     // which side of the P&L the donut charts
-    screen: 'ledger',       // 'ledger' | 'stats' | 'statement'
+    screen: 'ledger',       // 'ledger' | 'stats' | 'statement' | 'export'
+    search: '',             // free text over notes, names and amounts
+    filter: 'all',          // 'all' | 'in' | 'out' | 'expense'
+    visibleMonths: 3,       // how many month groups are rendered
+    exportFrom: null,       // 'YYYY-MM-DD'
+    exportTo: null,
+    lastPdf: null,          // { blob, filename, label } for the share sheet
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     draftCustomName: '',
@@ -770,46 +778,116 @@
     var host = $('#entry-months');
     host.textContent = '';
 
-    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
-    if (!state.ledgerMonth || keys.indexOf(state.ledgerMonth) === -1) {
-      state.ledgerMonth = keys[0];   // newest month
-    }
+    var all = state.entries;
+    // newest first, always - two entries saved in the same millisecond used
+    // to come out in insertion order, which showed the older one on top
+    var matches = C.sortNewestFirst(filterEntries(all, state.search, state.filter));
 
-    var ledger = C.monthLedger(state.entries, state.ledgerMonth);
+    // headline counts - the whole point is that the user can SEE the total
+    $('#ledger-count').textContent =
+      all.length + (all.length === 1 ? ' record' : ' records') + ' in total';
 
-    $('#entries-heading').textContent = ledger.label;
-    $('#ledger-income').textContent = formatMoney(ledger.pnl.revenue.total);
-    $('#ledger-costs').textContent = formatMoney(ledger.pnl.costs.total);
+    var narrowed = matches.length !== all.length;
+    $('#ledger-sum').textContent = narrowed
+      ? matches.length + ' shown'
+      : '';
 
-    var netNode = $('#ledger-net');
-    netNode.textContent = formatMoney(ledger.pnl.net, { showPlus: true });
-    netNode.classList.toggle('is-loss', ledger.pnl.net < 0);
-
-    var count = ledger.entries.length;
-    var countNode = $('#entries-hint');
-    if (countNode) {
-      countNode.textContent = count
-        ? count + (count === 1 ? ' record' : ' records') + ' in ' + ledger.label +
-          ' \u00B7 tap one to edit or delete it.'
-        : 'No records in ' + ledger.label + ' yet.';
-    }
-
-    fillMonthSelect('#ledger-month-select', keys, state.ledgerMonth);
-
-    // can't go past the newest month (that is "this month"); can go back to
-    // the oldest month that has any data
-    var newest = keys[0];
-    $('#btn-ledger-next').disabled = state.ledgerMonth >= newest;
-    $('#btn-ledger-prev').disabled = state.ledgerMonth <= keys[keys.length - 1];
-
-    if (ledger.isEmpty) {
-      host.appendChild(el('p', 'list-empty',
-        'Nothing recorded in ' + ledger.label + '. Tap + to add a record.'));
+    if (!all.length) {
+      $('#ledger-sub').textContent = 'Nothing recorded yet.';
+      host.appendChild(el('p', 'list-empty', 'No records yet. Tap + to add the first one.'));
+      $('#btn-load-more').hidden = true;
       return;
     }
 
-    ledger.days.forEach(function (day) {
-      host.appendChild(buildDayGroup(day));
+    if (!matches.length) {
+      $('#ledger-sub').textContent = 'No record matches that search.';
+      host.appendChild(el('p', 'list-empty', 'No records match. Try a different word or filter.'));
+      $('#btn-load-more').hidden = true;
+      return;
+    }
+
+    // group into months, newest first
+    var groups = [];
+    var byMonth = {};
+    matches.forEach(function (entry) {
+      var key = C.monthKeyOf(entry.date);
+      if (!byMonth[key]) {
+        byMonth[key] = { key: key, label: C.monthLabelLong(key), entries: [] };
+        groups.push(byMonth[key]);
+      }
+      byMonth[key].entries.push(entry);
+    });
+
+    var thisMonthKey = C.monthKeyOf(C.todayIso());
+    var shownMonths = narrowed ? groups.length : Math.min(state.visibleMonths, groups.length);
+    var monthsAvailable = groups.length;
+
+    $('#ledger-sub').textContent = narrowed
+      ? 'Found in ' + groups.length + (groups.length === 1 ? ' month' : ' months')
+      : 'Across ' + monthsAvailable + (monthsAvailable === 1 ? ' month' : ' months') +
+        ' - newest first';
+
+    groups.slice(0, shownMonths).forEach(function (group) {
+      var head = el('div', 'month-head');
+      head.appendChild(el('span', 'month-head-label', group.label));
+
+      var count = el('span', 'month-head-count',
+        group.entries.length + (group.entries.length === 1 ? ' entry' : ' entries'));
+      head.appendChild(count);
+
+      var sum = C.computePnl(group.entries);
+      head.appendChild(el('span', 'month-head-net' + (sum.net < 0 ? ' is-loss' : ''),
+        formatMoney(sum.net, { showPlus: true })));
+
+      if (group.key === thisMonthKey) head.appendChild(el('span', 'month-head-tag', 'current'));
+      host.appendChild(head);
+
+      var list = el('ul', 'entry-list');
+      group.entries.forEach(function (entry, index) {
+        list.appendChild(buildEntryRow(entry, index, group.key));
+      });
+      host.appendChild(list);
+    });
+
+    // progressive disclosure: nothing is hidden, but the page stays fast
+    var remaining = monthsAvailable - shownMonths;
+    var more = $('#btn-load-more');
+    more.hidden = remaining <= 0;
+    if (remaining > 0) {
+      more.textContent = 'Show older records (' + remaining +
+        (remaining === 1 ? ' more month' : ' more months') + ')';
+    }
+  }
+
+  /**
+   * Apply the search box and the quick filters to the full history.
+   * Matching is deliberately generous - a parent typing "diesel" or "400"
+   * should hit, without knowing where either is stored.
+   */
+  function filterEntries(entries, query, filter) {
+    var q = String(query || '').trim().toLowerCase();
+
+    return entries.filter(function (e) {
+      var cat = C.CATEGORY[e.type];
+      if (!cat) return false;
+
+      if (filter === 'in' && cat.kind !== 'revenue') return false;
+      if (filter === 'out' && cat.kind !== 'cost') return false;
+      if (filter === 'expense' && e.type !== 'expense') return false;
+      if (!q) return true;
+
+      var haystack = [
+        cat.short,
+        cat.label,
+        e.expenseType || '',
+        e.note || '',
+        e.date,
+        C.formatPaise(e.paise),
+        String(Math.round(e.paise / 100)),
+        typeof e.qtyKg === 'number' ? C.formatQuantity(e.qtyKg) : ''
+      ].join(' ').toLowerCase();
+
+      return haystack.indexOf(q) !== -1;
     });
   }
 
@@ -856,7 +934,7 @@
   }
 
   /** One tappable record row. */
-  function buildEntryRow(entry, index) {
+  function buildEntryRow(entry, index, monthKey) {
     var cat = C.CATEGORY[entry.type];
     var isRevenue = cat.kind === 'revenue';
 
@@ -875,6 +953,14 @@
     main.appendChild(el('span', 'entry-name', name));
 
     var metaBits = [];
+    // the day, unless the month heading already says it is today
+    var rel = relativeDayLabel(entry.date);
+    if (rel) {
+      metaBits.push(rel);
+    } else {
+      metaBits.push(C.reportDateLabel(entry.date));
+    }
+
     // quantity x rate, so the mill can see how the figure was reached
     if (typeof entry.qtyKg === 'number') {
       var qtyText = C.formatQuantity(entry.qtyKg) + ' kg';
@@ -1049,6 +1135,18 @@
     renderReport();
     renderLedger();
     renderStats();
+    // the share screen keeps its own dates; seed them from this month once
+    if (!state.exportFrom) {
+      // default to this month up to today, which is what people share
+      var b = C.monthBounds(C.todayIso());
+      state.exportFrom = b.from;
+      state.exportTo = C.todayIso();
+      var ef = $('#export-from');
+      var et = $('#export-to');
+      if (ef) ef.value = state.exportFrom;
+      if (et) et.value = state.exportTo;
+    }
+    renderExport();
     // custom expense names are derived from the data, so rebuild the chips
     buildExpenseChips();
     // Keep the statement month valid: if its records were all deleted,
@@ -1486,9 +1584,10 @@
     // when the report range already covers the date: the point is that the
     // ledger the user is looking at is the one holding the new record.
     var savedMonth = C.monthKeyOf(date);
-    var moved = state.ledgerMonth !== savedMonth;
-    state.ledgerMonth = savedMonth;
+    var moved = state.statsMonth !== savedMonth;
     state.statsMonth = savedMonth;
+    // a record may have landed in a month the list is not showing yet
+    state.visibleMonths = Math.max(state.visibleMonths, 3);
 
     var r = currentRange();
     if (date >= r.from && date <= r.to) return moved;   // range already fine
@@ -1571,16 +1670,8 @@
    * ================================================================ */
 
   function download(filename, content, mime) {
-    var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    // revoke a little later so the download reliably starts on iOS
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    downloadBlob(filename, new Blob([content],
+      { type: mime || 'text/plain;charset=utf-8' }));
   }
 
   function timestamp() {
@@ -1757,11 +1848,291 @@
    * ================================================================ */
 
   /* ================================================================ *
-   * Screens (Records / Stats / Month sheet)
+   * Share a report (PDF / CSV over any date range)
+   * ================================================================ */
+
+  /** The range currently chosen on the Share screen, clamped to real dates. */
+  function exportRange() {
+    var today = C.todayIso();
+    var from = state.exportFrom || C.monthBounds(today).from;
+    var to = state.exportTo || today;
+
+    // A reversed range is a slip, not a request: swap it rather than
+    // silently producing an empty report.
+    if (from > to) { var t = from; from = to; to = t; }
+    return { from: from, to: to };
+  }
+
+  /** Preset windows for the Share screen, using the real calendar. */
+  function exportPresetRange(key) {
+    var today = C.todayIso();
+    var preset = C.presetRange(key, today);
+
+    if (key === 'last30') {
+      return { from: C.addDaysIso(today, -29), to: today };
+    }
+    if (!preset || key === 'all') {
+      // everything ever recorded
+      var bounds = C.boundsOf(state.entries) || { from: today, to: today };
+      return { from: bounds.from, to: bounds.to };
+    }
+    return { from: preset.from, to: preset.to };
+  }
+
+  function setExportRange(from, to, presetKey) {
+    state.exportFrom = from;
+    state.exportTo = to;
+    state.exportPreset = presetKey || null;
+    $('#export-from').value = from;
+    $('#export-to').value = to;
+    renderExport();
+  }
+
+  function renderExport() {
+    var range = exportRange();
+    var report = C.rangeReport(state.entries, range.from, range.to);
+    state.lastPdf = null;   // preview changed, so any built file is stale
+
+    $('#export-error').textContent = '';
+
+    // presets reflect what is actually selected
+    $$('#export-presets .filter-chip').forEach(function (chip) {
+      chip.classList.toggle('is-active',
+        chip.getAttribute('data-export-range') === state.exportPreset);
+    });
+
+    renderExportPreview(report);
+  }
+
+  function renderExportPreview(report) {
+    var host = $('#export-preview');
+    host.textContent = '';
+
+    var head = el('div', 'export-preview-head');
+    head.appendChild(el('span', 'export-preview-label', report.label));
+    head.appendChild(el('span', 'export-preview-days',
+      report.dayCount + (report.dayCount === 1 ? ' day' : ' days')));
+    host.appendChild(head);
+
+    if (report.isEmpty) {
+      host.appendChild(el('p', 'empty-note',
+        'No records between those dates. Choose a wider range.'));
+      $('#btn-share-pdf').disabled = true;
+      $('#export-note').textContent = '';
+      return;
+    }
+
+    var pnl = report.pnl;
+    var grid = el('dl', 'export-figures');
+    [
+      ['Money in', formatMoney(pnl.revenue.total), 'is-in'],
+      ['Money out', formatMoney(pnl.costs.total), 'is-out'],
+      ['Net result', formatMoney(pnl.net, { showPlus: true }), pnl.net < 0 ? 'is-out' : 'is-in']
+    ].forEach(function (row) {
+      var wrap = el('div', 'export-figure ' + row[2]);
+      wrap.appendChild(el('dt', null, row[0]));
+      wrap.appendChild(el('dd', null, row[1]));
+      grid.appendChild(wrap);
+    });
+    host.appendChild(grid);
+
+    // a short table of the busiest days, so the user can sanity-check the PDF
+    var sample = report.rows.slice(0, 3);
+    if (sample.length) {
+      var list = el('ul', 'export-sample');
+      sample.forEach(function (row) {
+        var li = el('li');
+        li.appendChild(el('span', 'export-sample-date', row.dateLabel));
+        li.appendChild(el('span', 'export-sample-net' + (row.net < 0 ? ' is-loss' : ''),
+          formatMoney(row.net, { showPlus: true })));
+        list.appendChild(li);
+      });
+      if (report.rows.length > sample.length) {
+        list.appendChild(el('li', 'export-sample-more',
+          '+ ' + (report.rows.length - sample.length) + ' more days in the PDF'));
+      }
+      host.appendChild(list);
+    }
+
+    $('#btn-share-pdf').disabled = false;
+    $('#export-note').textContent =
+      'The PDF will list ' + report.dayCount +
+      (report.dayCount === 1 ? ' day' : ' days') + ' with totals.';
+  }
+
+  /** Build the PDF bytes for the current range. */
+  function buildPdfFor(range) {
+    var report = C.rangeReport(state.entries, range.from, range.to);
+
+    // quantities are summed across the range for the summary block
+    var breakdown = { revenue: [], costs: [] };
+    var revSplit = C.categorySplit(
+      C.filterByRange(state.entries, range.from, range.to), 'revenue');
+    var costSplit = C.categorySplit(
+      C.filterByRange(state.entries, range.from, range.to), 'costs');
+
+    revSplit.rows.forEach(function (r) {
+      breakdown.revenue.push({ label: r.label, paise: r.paise });
+    });
+    costSplit.rows.forEach(function (r) {
+      breakdown.costs.push({ label: r.label, paise: r.paise });
+    });
+
+    var rows = report.rows.map(function (r, i) {
+      var copy = {};
+      Object.keys(r).forEach(function (k) { copy[k] = r[k]; });
+      copy.zebra = i % 2 === 1;
+      return copy;
+    });
+
+    var bytes = root0().RiceMillPdf.buildReport({
+      millName: 'Madhina Rice Mill',
+      title: 'Daily record and Profit & Loss',
+      period: { label: report.label, from: range.from, to: range.to },
+      days: rows,
+      dayCount: report.dayCount,
+      pnl: report.pnl,
+      totals: report.totals,
+      breakdown: breakdown,
+      generatedAt: prettyDate(C.todayIso())
+    });
+
+    return { bytes: bytes, report: report };
+  }
+
+  function root0() { return typeof globalThis !== 'undefined' ? globalThis : window; }
+
+  function pdfFilename(range) {
+    var tag = range.from === range.to
+      ? range.from
+      : range.from + '_to_' + range.to;
+    return 'Madhina-Rice-Mill_' + tag + '.pdf';
+  }
+
+  /**
+   * Share the PDF. On a phone this opens the real share sheet (WhatsApp,
+   * mail, Drive). Where file sharing is unavailable it falls back to a
+   * download, and where even that fails, it says why rather than failing
+   * silently.
+   */
+  async function sharePdf() {
+    var range = exportRange();
+    var button = $('#btn-share-pdf');
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Preparing...';
+
+    try {
+      var built = buildPdfFor(range);
+
+      if (built.report.isEmpty) {
+        $('#export-error').textContent = 'There is nothing to share in that range.';
+        return;
+      }
+
+      var blob = new Blob([built.bytes], { type: 'application/pdf' });
+      var filename = pdfFilename(range);
+      var file = null;
+      try {
+        file = new File([blob], filename, { type: 'application/pdf' });
+      } catch (e) { file = null; }
+
+      var nav = navigator;
+      var canShareFiles = !!(file && nav.canShare && nav.canShare({ files: [file] }));
+
+      if (canShareFiles && typeof nav.share === 'function') {
+        await nav.share({
+          files: [file],
+          title: 'Madhina Rice Mill - ' + built.report.label,
+          text: built.report.label + ': net ' + formatMoney(built.report.pnl.net)
+        });
+        toast('PDF shared');
+        return;
+      }
+
+      // No share sheet: hand the file to the browser as a download.
+      downloadBlob(filename, blob);
+      toast('PDF saved to downloads');
+    } catch (err) {
+      // A user closing the share sheet is not an error worth shouting about.
+      if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) {
+        return;
+      }
+      $('#export-error').textContent =
+        'Could not build the PDF: ' + (err && err.message ? err.message : 'unknown error');
+      if (typeof console !== 'undefined') console.error(err);
+    } finally {
+      button.disabled = false;
+      button.innerHTML = label;
+    }
+  }
+
+  function downloadBlob(filename, blob) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // revoke a little later so the download reliably starts on iOS
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2500);
+  }
+
+  /** CSV for whatever dates are on the Share screen. */
+  function exportRangeCsv() {
+    var range = exportRange();
+    var report = C.rangeReport(state.entries, range.from, range.to);
+
+    if (report.isEmpty) {
+      toast('No records in that range', true);
+      return;
+    }
+
+    var lines = ['Date,Sales,Husk sold,Oil cake sold,Husk bought,Expenses,Net,' +
+                 'Husk sold (kg),Husk bought (kg),Oil cake sold (kg)'];
+
+    report.rows.forEach(function (r) {
+      lines.push([
+        r.date,
+        (r.sale / 100).toFixed(2),
+        (r.huskSell / 100).toFixed(2),
+        (r.oilcakeSell / 100).toFixed(2),
+        (r.huskBuy / 100).toFixed(2),
+        (r.expense / 100).toFixed(2),
+        (r.net / 100).toFixed(2),
+        r.huskSellQty ? r.huskSellQty.toFixed(3) : '',
+        r.huskBuyQty ? r.huskBuyQty.toFixed(3) : '',
+        r.oilcakeSellQty ? r.oilcakeSellQty.toFixed(3) : ''
+      ].join(','));
+    });
+
+    var p = report.pnl;
+    lines.push([
+      'TOTAL',
+      (p.revenue.sale / 100).toFixed(2),
+      (p.revenue.huskSell / 100).toFixed(2),
+      (p.revenue.oilcakeSell / 100).toFixed(2),
+      (p.costs.huskBuy / 100).toFixed(2),
+      (p.costs.expense / 100).toFixed(2),
+      (p.net / 100).toFixed(2),
+      report.totals.huskSellQty.toFixed(3),
+      report.totals.huskBuyQty.toFixed(3),
+      report.totals.oilcakeSellQty.toFixed(3)
+    ].join(','));
+
+    download('Madhina-Rice-Mill_' + range.from + '_to_' + range.to + '.csv',
+      lines.join('\r\n'), 'text/csv');
+    toast('CSV downloaded');
+  }
+
+  /* ================================================================ *
+   * Screens (Records / Stats / Month sheet + Share)
    * ================================================================ */
 
   function showScreen(name) {
-    if (['ledger', 'stats', 'statement'].indexOf(name) === -1) return;
+    if (['ledger', 'stats', 'statement', 'export'].indexOf(name) === -1) return;
     state.screen = name;
 
     $$('.screen').forEach(function (node) {
@@ -1779,12 +2150,66 @@
     if (name === 'stats') renderStats();
     if (name === 'statement') renderStatement();
     if (name === 'ledger') renderLedger();
+    if (name === 'export') renderExport();
 
     // a fresh screen should start at the top, not mid-scroll. Guarded: some
     // embedded browsers (and test DOMs) do not implement scrolling.
     if (typeof window.scrollTo === 'function') {
       try { window.scrollTo(0, 0); } catch (e) { /* not scrollable */ }
     }
+  }
+
+  /* ================================================================ *
+   * Getting a new version onto the phone
+   *
+   * A deploy used to reach GitHub while the phone kept serving the old
+   * files from cache, which reads exactly like "the push did not work".
+   * This button is the escape hatch: it unregisters the service worker,
+   * empties every cache and loads the page again from the network. Data
+   * is never touched.
+   * ================================================================ */
+
+  function refreshApp() {
+    var button = $('#btn-refresh-app');
+    var label = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = 'Checking...'; }
+
+    var done = function (message, isError) {
+      toast(message, isError);
+      if (button) { button.disabled = false; button.textContent = label; }
+    };
+
+    if (!('serviceWorker' in navigator)) {
+      done('This browser cannot refresh the app itself - close and reopen it', true);
+      return;
+    }
+
+    navigator.serviceWorker.getRegistrations()
+      .then(function (regs) {
+        return Promise.all(regs.map(function (r) { return r.unregister(); }));
+      })
+      .then(function () {
+        return ('caches' in window) ? caches.keys() : [];
+      })
+      .then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      })
+      .then(function () {
+        // data lives in localStorage, which is untouched by any of this
+        done('Reloading the newest version...');
+        setTimeout(function () { location.reload(); }, 700);
+      })
+      .catch(function (err) {
+        done('Could not refresh: ' + (err && err.message ? err.message : 'unknown'), true);
+      });
+  }
+
+  /** Show which build this phone is actually running. */
+  function renderAppVersion() {
+    var node = $('#app-version');
+    if (!node) return;
+    var build = (typeof APP_BUILD !== 'undefined') ? APP_BUILD : 'unknown';
+    node.textContent = 'Version ' + build;
   }
 
   function stepMonth(field, delta) {
@@ -1802,6 +2227,17 @@
 
   function init() {
     state.entries = loadEntries();
+
+    // Exposed for the test suite and for support: build exactly the PDF the
+    // Share button would build, without touching the DOM.
+    if (typeof window !== 'undefined') {
+      window.RiceMillDebug = {
+        buildPdfFor: buildPdfFor,
+        exportRange: exportRange,
+        sharePdf: sharePdf,
+        filterEntries: filterEntries
+      };
+    }
 
     // Today's date chip uses the device clock, so the mill's day is correct.
     $('#today-date').textContent = prettyDate(C.todayIso());
@@ -1883,6 +2319,8 @@
     $('#btn-month-csv').addEventListener('click', exportMonthCsv);
 
     // settings actions
+    $('#btn-refresh-app').addEventListener('click', refreshApp);
+    renderAppVersion();
     $('#btn-backup').addEventListener('click', backup);
     $('#btn-export-all').addEventListener('click', exportAllCsv);
     $('#btn-wipe').addEventListener('click', wipeAll);
@@ -1912,13 +2350,56 @@
       });
     });
 
-    // ledger month switcher
-    $('#btn-ledger-prev').addEventListener('click', function () { stepMonth('ledgerMonth', -1); });
-    $('#btn-ledger-next').addEventListener('click', function () { stepMonth('ledgerMonth', 1); });
-    $('#ledger-month-select').addEventListener('change', function (evt) {
-      state.ledgerMonth = evt.target.value;
+    // records: search, quick filters and "show older"
+    var searchInput = $('#search-input');
+    searchInput.addEventListener('input', function () {
+      state.search = this.value;
+      $('#search-clear').hidden = !this.value;
       renderLedger();
     });
+    $('#search-clear').addEventListener('click', function () {
+      state.search = '';
+      searchInput.value = '';
+      this.hidden = true;
+      renderLedger();
+      searchInput.focus();
+    });
+
+    $$('#filter-row .filter-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        state.filter = chip.getAttribute('data-filter');
+        $$('#filter-row .filter-chip').forEach(function (c) {
+          c.classList.toggle('is-active', c === chip);
+        });
+        renderLedger();
+      });
+    });
+
+    $('#btn-load-more').addEventListener('click', function () {
+      state.visibleMonths += 3;
+      renderLedger();
+    });
+
+    // share screen
+    $('#export-from').addEventListener('change', function () {
+      state.exportFrom = this.value;
+      state.exportPreset = null;
+      renderExport();
+    });
+    $('#export-to').addEventListener('change', function () {
+      state.exportTo = this.value;
+      state.exportPreset = null;
+      renderExport();
+    });
+    $$('#export-presets .filter-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        var key = chip.getAttribute('data-export-range');
+        var range = exportPresetRange(key);
+        setExportRange(range.from, range.to, key);
+      });
+    });
+    $('#btn-share-pdf').addEventListener('click', sharePdf);
+    $('#btn-export-range-csv').addEventListener('click', exportRangeCsv);
 
     // stats month switcher and side picker
     $('#btn-stats-prev').addEventListener('click', function () { stepMonth('statsMonth', -1); });

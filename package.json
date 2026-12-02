@@ -5,9 +5,9 @@
   "description": "Daily running record and P&L for Madhina Rice Mill",
   "scripts": {
     "start": "python3 -m http.server 8080",
-    "test": "node --test tests/calc.test.mjs",
+    "test": "node --test tests/calc.test.mjs tests/pdf.test.mjs",
     "test:ui": "node tests/ui.test.mjs",
-    "test:all": "node --test tests/calc.test.mjs && node tests/ui.test.mjs",
+    "test:all": "node --test tests/calc.test.mjs tests/pdf.test.mjs && node tests/ui.test.mjs",
     "icons": "python3 tools/make_icons.py"
   },
   "devDependencies": {

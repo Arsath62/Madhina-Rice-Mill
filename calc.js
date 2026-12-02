@@ -550,10 +550,7 @@
     var bounds = monthKeyBounds(key);
     var inMonth = filterByRange(entries, bounds.from, bounds.to).slice();
 
-    inMonth.sort(function (a, b) {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1; // newest first
-      return (b.createdAt || 0) - (a.createdAt || 0);
-    });
+    inMonth = sortNewestFirst(inMonth);
 
     var days = [];
     var byDate = {};
@@ -579,6 +576,127 @@
       pnl: computePnl(inMonth),
       isEmpty: inMonth.length === 0
     };
+  }
+
+  /**
+   * Newest first: by date, then by when it was entered.
+   *
+   * Two records saved in the same millisecond used to tie on createdAt and
+   * fall back to insertion order, so the list could show an older entry at
+   * the top. The index in `source` breaks the tie, so the result is stable
+   * and always points the same way.
+   */
+  function newestFirst(a, b) {
+    if (a.entry.date !== b.entry.date) return a.entry.date < b.entry.date ? 1 : -1;
+    var ca = a.entry.createdAt || 0;
+    var cb = b.entry.createdAt || 0;
+    if (ca !== cb) return cb - ca;
+    return b.index - a.index;
+  }
+
+  /** Sort entries newest-first (non-destructive). */
+  function sortNewestFirst(entries) {
+    return entries
+      .map(function (entry, index) { return { entry: entry, index: index }; })
+      .sort(newestFirst)
+      .map(function (w) { return w.entry; });
+  }
+
+  /** Short label for a date inside a report: 'Mon, 02 Nov 2026'. */
+  var DOW_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function reportDateLabel(iso) {
+    var p = dateParts(iso);
+    return p.dowShort + ', ' + iso.slice(8, 10) + ' ' + MON_SHORT[parseInt(iso.slice(5, 7), 10) - 1] +
+      ' ' + iso.slice(0, 4);
+  }
+
+  /**
+   * Same date without the year - for a table whose heading already says
+   * which year it is. Keeps the Date column from being truncated.
+   */
+  function reportDateShort(iso) {
+    var p = dateParts(iso);
+    return p.dowShort + ', ' + iso.slice(8, 10) + ' ' + MON_SHORT[parseInt(iso.slice(5, 7), 10) - 1];
+  }
+
+  /**
+   * Everything a report needs for an arbitrary date range: the same shape
+   * monthlyReport() produces, so the screen and the PDF share one code path
+   * instead of two that can drift apart.
+   *
+   * `cap` guards against a pathological range (say ten years) building
+   * hundreds of rows in a phone's memory.
+   */
+  function rangeReport(entries, from, to, cap) {
+    var limit = cap || 400;
+    var inRange = filterByRange(entries, from, to);
+    var pnl = computePnl(inRange);
+
+    var series = dailySeries(inRange, from, to, limit);
+    var days = series.filter(function (d) { return d.count > 0; });
+
+    // one label per day, built once - the PDF draws it in every row
+    var rows = days.map(function (d) {
+      return {
+        date: d.date,
+        dateLabel: reportDateLabel(d.date),
+        dateShort: reportDateShort(d.date),
+        sale: d.sale,
+        huskSell: d.huskSell,
+        oilcakeSell: d.oilcakeSell,
+        huskBuy: d.huskBuy,
+        expense: d.expense,
+        net: d.net,
+        huskSellQty: d.huskSellQty,
+        huskBuyQty: d.huskBuyQty,
+        oilcakeSellQty: d.oilcakeSellQty
+      };
+    });
+
+    var totals = { huskSellQty: 0, huskBuyQty: 0, oilcakeSellQty: 0 };
+    for (var i = 0; i < rows.length; i++) {
+      totals.huskSellQty += rows[i].huskSellQty;
+      totals.huskBuyQty += rows[i].huskBuyQty;
+      totals.oilcakeSellQty += rows[i].oilcakeSellQty;
+    }
+    totals.huskSellQty = Math.round(totals.huskSellQty * 1000) / 1000;
+    totals.huskBuyQty = Math.round(totals.huskBuyQty * 1000) / 1000;
+    totals.oilcakeSellQty = Math.round(totals.oilcakeSellQty * 1000) / 1000;
+
+    return {
+      from: from,
+      to: to,
+      label: rangeLabel(from, to),
+      rows: rows,
+      pnl: pnl,
+      totals: totals,
+      dayCount: rows.length,
+      isEmpty: inRange.length === 0
+    };
+  }
+
+  /** 'November 2026', or '02 Nov 2026 - 14 Nov 2026' for a custom range. */
+  function rangeLabel(from, to) {
+    var sameMonth = monthKeyOf(from) === monthKeyOf(to);
+
+    if (sameMonth) {
+      var name = monthLabelLong(monthKeyOf(from));
+
+      // the whole month
+      if (from === monthBounds(from).from && to === monthBounds(to).to) return name;
+
+      // the month so far - the common case when sharing this month's figures
+      if (from === monthBounds(from).from) {
+        return name + ' (to ' + to.slice(8, 10) + ' ' +
+          MON_SHORT[parseInt(to.slice(5, 7), 10) - 1] + ')';
+      }
+    }
+
+    if (from === to) return reportDateLabel(from);
+    return reportDateLabel(from) + ' to ' + reportDateLabel(to);
   }
 
   /**
@@ -769,6 +887,11 @@
     monthKeysUpTo: monthKeysUpTo,
     monthLedger: monthLedger,
     categorySplit: categorySplit,
+    rangeReport: rangeReport,
+    sortNewestFirst: sortNewestFirst,
+    rangeLabel: rangeLabel,
+    reportDateLabel: reportDateLabel,
+    reportDateShort: reportDateShort,
     monthlyReport: monthlyReport,
     monthlyReportCsv: monthlyReportCsv
   };

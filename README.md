@@ -57,70 +57,71 @@ Net     = Revenue - Costs
 Report periods: Today, Yesterday, This month, Last month, last 7 days, All
 time, or any custom From/To dates.
 
-## Three screens
+## Four screens
 
-The app is split into three screens, switched with the tabs under the header.
-Each one answers a different question.
+Switched with the tabs under the header. Each answers one question.
 
-### 1. Records — what happened, day by day
+### 1. Records - everything you have ever entered
 
-A monthly ledger in the shape people already know from money apps:
+The complete history, **never filtered by the report period**. An earlier
+version scoped this list to one month, so a record could be stored but appear
+nowhere on screen - which looked exactly like lost data.
 
-```
-‹           December 2026           ›
-   Income          Exp.           Total
- 31,900.00     3,050.00       28,850.00
+- a headline that always states the **true total** ("302 records in total"),
+  even while the list is narrowed
+- **search** across notes, expense names, dates and amounts
+- quick filters: All / Money in / Money out / Expenses
+- grouped by month, newest first, each heading showing that month's net
+- three months are drawn at first, then "Show older records" adds three more -
+  progressive, so a phone with five years of data still opens instantly, but
+  **nothing is ever hidden without a count telling you it exists**
 
- 2  Wed   ₹3,400.00   ₹400.00   +₹3,000.00
-    🌾 Sales                      + ₹3,000.00
-    🧾 Electricity                 − ₹400.00
- 1  Tue   ₹2,900.00   ₹1,800.00  +₹1,100.00
-    ...
-```
+### 2. Stats - where the money went
 
-- one block per **day** that has records, newest first
-- each day header shows that day's income, expense and net
-- the strip at the top is the **whole month** in / out / net
-- ‹ › step through months; a dropdown jumps straight to any month
+- a **donut chart** built with a CSS `conic-gradient` (no chart library, works
+  offline)
+- tabs for where money went (costs) and where it came from (income)
+- a legend with each bucket's share and amount
+- best day, quietest day, average per day, and a day-by-day bar chart
 
-Months are never empty of history: the switcher always covers **every month
-that holds a record** plus the current month, so nothing can be out of reach.
-Saving a backdated record moves the ledger to that record's month.
+### 3. Sheet - on paper
 
-> This screen is **not** filtered by the report period. An earlier version
-> was, which meant a record backdated outside the visible range appeared
-> nowhere on screen and looked exactly like lost data.
+The printable statement, designed to be printed or saved as PDF.
 
-### 2. Stats — where the money went
+### 4. Share - a PDF over any dates
 
-- a **donut chart** of the month, drawn with a CSS `conic-gradient` (no chart
-  library, no canvas, works offline)
-- one tab for where money went (costs) and one for where it came from
-- a legend with each bucket's **share and amount**
-- best day, quietest day and average per day
-- the day-by-day bar chart
+Pick **any** date range - presets for this month, last month, 7 or 30 days,
+everything, or from/to dates you choose - then see a live preview of the
+figures before sharing.
 
-### 3. Month sheet — on paper
+The PDF is built **on the phone**, with no library and no network, so it works
+in a field with no signal. On a phone it opens the real share sheet (WhatsApp,
+mail, Drive); elsewhere it downloads the file.
 
-### 2. On paper (monthly statement)
+Alignment is exact, not eyeballed: text is placed using the real Helvetica
+advance widths, so every number in a column ends on the same pixel. This is
+verified by tests that render the PDF and measure the column edges.
 
-The printable statement, designed to be printed or saved as PDF and handed to an accountant or kept in a folder:
+The same dates can also be exported as **CSV** for an accountant.
 
-- Month switcher (arrows or dropdown; shows only months that have data).
-- Summary strip: revenue, costs, net, **days worked**, **average per worked
-  day**, record count.
+## On paper
+
+The **Sheet** screen is the printable statement, for an accountant or a folder:
+
+- Month switcher, and the summary strip (money in, out, net, days, average)
 - One row per day with all five categories as separate columns, then a
-  **TOTAL** row.
-- Expenses broken down by kind (Electricity, Mechanic, Service, Travel).
-- A signature line and a note that figures are as entered.
-- **Print / PDF** button, or **CSV** for the same month as a spreadsheet.
+  **TOTAL** row
+- Expenses broken down by kind, plus quantities in kg
+- A signature line
 
-The print stylesheet hides every interactive control (buttons, tabs, charts,
-the add form) and prints only the statement, on A4 with a repeating header
-row and no row split across pages.
+The print stylesheet hides every interactive control and prints only the
+statement, on A4 with a repeating header row and no row split across pages.
 
-**To print:** open the app, scroll to Monthly statement, choose the month,
-tap *Print / PDF*. On Android/Chrome use "Save as PDF" to keep a copy.
+**To print:** open the app, tap **Sheet**, choose the month, tap *Print / PDF*
+and use "Save as PDF" to keep a copy.
+
+For a shareable file over arbitrary dates, the **Share** screen builds the PDF
+itself - that route needs no print dialog at all.
 
 ### Why the numbers are exactly right
 
@@ -190,7 +191,7 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 `.github/workflows/ci.yml` runs on every push and pull request to `main`:
 
 1. `npm ci` (reproducible install from `package-lock.json`)
-2. the 45 unit tests
+2. the 63 unit tests
 3. the 42 jsdom UI checks
 4. a guard that every shipped file exists and parses (`node --check`,
    `JSON.parse` on the manifest), so a broken file cannot reach `main`
@@ -206,7 +207,8 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
 | `tests/calc.test.mjs` | Unit tests for the money engine (45 tests). |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI (58 checks). |
+| `tests/pdf.test.mjs` | Tests for the PDF writer: metrics, alignment, pagination (18 tests). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (68 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM
@@ -246,6 +248,23 @@ Husk and oil-cake records also carry:
 the user typed; custom names are kept rather than coerced to `Other`.
 Restored files are sanitised: records with an unknown type, an invalid date
 or a negative/non-numeric amount are dropped rather than corrupting the P&L.
+
+## Keeping the phone on the current version
+
+A deploy can reach GitHub while the phone keeps running yesterday's files from
+the service-worker cache - which looks exactly like "the push did not work".
+
+Two things prevent that:
+
+1. The service worker serves **the page itself network-first**, so a new
+   `index.html` is picked up as soon as there is signal, with the cached copy
+   used only when offline. Asset URLs carry a version (`app.js?v=7`) and the
+   cache name is bumped on every release, so a new release cannot be served
+   from an old cache.
+2. **Data -> Check for a new version** unregisters the service worker, clears
+   every cache and reloads. It never touches the records, which live in
+   `localStorage`. The version stamp under that button tells you which build a
+   particular phone is running.
 
 ## Known limitations
 
