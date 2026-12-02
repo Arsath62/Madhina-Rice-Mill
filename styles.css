@@ -1411,3 +1411,45 @@ input[type="date"]:focus, input[type="text"]:focus {
 @media print {
   .qty-tag { font-size: 6.5pt; color: #555; }
 }
+
+/* ==================================================================
+   All-records list, grouped by month
+   ================================================================== */
+
+#entries-hint { margin: -4px 0 12px; }
+
+.month-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 2px 7px;
+  margin-top: 6px;
+  border-bottom: 1.5px solid var(--line);
+  position: sticky; top: 56px;
+  background: var(--card);
+  z-index: 1;
+}
+
+.month-head:first-child { margin-top: 0; }
+
+.month-head-label {
+  font-size: .8125rem; font-weight: 800;
+  letter-spacing: .02em; color: var(--green-800);
+  flex: 1 1 auto;
+}
+
+.month-head-net {
+  font-size: .8125rem; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-600);
+  white-space: nowrap;
+}
+
+.month-head-net.is-loss { color: var(--red-600); }
+
+.month-head-tag {
+  font-size: .5625rem; font-weight: 800;
+  letter-spacing: .07em; text-transform: uppercase;
+  color: var(--green-700); background: var(--green-100);
+  border-radius: 999px; padding: 2px 7px;
+}
+
+#entry-months .entry-list { margin-top: 8px; }

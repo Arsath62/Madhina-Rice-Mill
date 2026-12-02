@@ -220,7 +220,7 @@ console.log('\n--- Editing and deleting ---');
 check('editing an entry updates the P&L', () => {
   const before = $('#today-revenue').textContent;
   // open the newest entry (the 1234.56 sale) via the list
-  const entries = $$('#entry-list .entry');
+  const entries = $$('#entry-months .entry');
   assert.ok(entries.length > 0, 'entry list empty');
   entries[0].dispatchEvent(new window.Event('click', { bubbles: true }));
 
@@ -236,7 +236,7 @@ check('editing an entry updates the P&L', () => {
 
 check('deleting an entry removes it from the totals', () => {
   window.confirm = () => true;
-  const entries = $$('#entry-list .entry');
+  const entries = $$('#entry-months .entry');
   entries[0].dispatchEvent(new window.Event('click', { bubbles: true }));
   $('#btn-delete').dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.equal($('#today-count').textContent, '5');
@@ -426,7 +426,26 @@ function addTo(w, type, amount, date) {
   const d = w.document;
   d.querySelector(`.quick-btn[data-type="${type}"]`)
     .dispatchEvent(new w.Event('click', { bubbles: true }));
-  d.querySelector('#input-amount').value = String(amount);
+
+  // husk needs a quantity and rate; supply ones that yield `amount` exactly
+  const needsQty = ['husk-sell', 'husk-buy', 'oilcake-sell'].indexOf(type) > -1;
+  if (needsQty) {
+    const qty = 100;
+    const qtyInput = d.querySelector('#input-qty');
+    qtyInput.value = String(qty);
+    qtyInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+
+    if (type !== 'oilcake-sell') {
+      const rateInput = d.querySelector('#input-rate');
+      rateInput.value = String(amount / qty);
+      rateInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+    } else {
+      d.querySelector('#input-amount').value = String(amount);
+    }
+  } else {
+    d.querySelector('#input-amount').value = String(amount);
+  }
+
   if (date) d.querySelector('#input-date').value = date;
   d.querySelector('#entry-form')
     .dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
@@ -436,7 +455,7 @@ check('a record saved for YESTERDAY appears in the list at once', () => {
   const w = freshApp([]);
   const yest = w.RiceMillCalc.addDaysIso(w.RiceMillCalc.todayIso(), -1);
   addTo(w, 'sale', 1750, yest);
-  assert.ok(/1,750/.test(w.document.querySelector('#entry-list').textContent),
+  assert.ok(/1,750/.test(w.document.querySelector('#entry-months').textContent),
     "yesterday's record vanished from the list after saving");
 });
 
@@ -449,7 +468,7 @@ check('a record saved into LAST MONTH is revealed, not hidden', () => {
   addTo(w, 'sale', 999, lastMonthDate);
 
   const d = w.document;
-  assert.ok(/999/.test(d.querySelector('#entry-list').textContent),
+  assert.ok(/999/.test(d.querySelector('#entry-months').textContent),
     "last month's record did not appear in the list");
   assert.equal(d.querySelector('#statement-month').textContent,
     C.monthLabelLong(C.monthKeyOf(lastMonthDate)),
@@ -471,18 +490,68 @@ check('today card explains that records exist on other days', () => {
     'show-all button should be offered');
 });
 
-check('the show-all button widens the view to every record', () => {
+check('the record list always shows every record, whatever the period', () => {
   const w = freshApp([]);
   const C = w.RiceMillCalc;
-  addTo(w, 'sale', 1750, C.addDaysIso(C.todayIso(), -1));
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+
+  addTo(w, 'sale', 1750, lastMonth);   // previous month
+  addTo(w, 'sale', 500, today);        // today
 
   const d = w.document;
-  d.querySelector('#btn-show-all').dispatchEvent(new w.Event('click', { bubbles: true }));
-  const active = d.querySelector('.range-tab.is-active');
-  assert.ok(active && active.getAttribute('data-range') === 'all',
-    'should switch to the All period');
-  assert.ok(/1,750/.test(d.querySelector('#entry-list').textContent),
-    'the record should be listed after widening');
+  // switch the report to Today only - the list must NOT shrink
+  d.querySelector('.range-tab[data-range="today"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const text = d.querySelector('#entry-months').textContent;
+  assert.ok(/1,750/.test(text), 'previous-month record vanished from the list');
+  assert.ok(/500/.test(text), "today's record vanished from the list");
+  assert.equal(d.querySelector('#entries-count').textContent, '2 records');
+});
+
+check('the record list is grouped by month with per-month totals', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+
+  addTo(w, 'sale', 1000, lastMonth);
+  addTo(w, 'expense', 250, today);
+
+  const d = w.document;
+  const heads = Array.from(d.querySelectorAll('.month-head .month-head-label'))
+    .map((n) => n.textContent);
+  assert.equal(heads.length, 2, 'expected two month groups, got ' + heads.join('|'));
+  assert.ok(heads.includes(C.monthLabelLong(C.monthKeyOf(lastMonth))));
+  assert.ok(heads.includes(C.monthLabelLong(C.monthKeyOf(today))));
+
+  // each group header shows that month's net
+  const nets = Array.from(d.querySelectorAll('.month-head .month-head-net'))
+    .map((n) => n.textContent);
+  assert.ok(nets.some((x) => /1,000\.00/.test(x)), 'missing month net: ' + nets.join('|'));
+});
+
+check('saving backdated records never loses earlier ones', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+
+  // the reported scenario: last-month-end entries, then today's expenses
+  addTo(w, 'sale', 1750, lastMonth);
+  addTo(w, 'husk-sell', 500, lastMonth);
+  addTo(w, 'expense', 400, today);
+  addTo(w, 'expense', 200, today);
+
+  const stored = JSON.parse(w.localStorage.getItem('madhina-rice-mill:v1')).entries;
+  assert.equal(stored.length, 4, 'records were lost from storage');
+
+  const text = w.document.querySelector('#entry-months').textContent;
+  ['1,750', '500', '400', '200'].forEach((amt) => {
+    assert.ok(new RegExp(amt.replace(',', ',')).test(text),
+      'record ' + amt + ' missing from the list');
+  });
 });
 
 check('a record saved for TODAY needs no period switch', () => {
@@ -492,7 +561,7 @@ check('a record saved for TODAY needs no period switch', () => {
   addTo(w, 'sale', 500, today);
 
   const d = w.document;
-  assert.ok(/500/.test(d.querySelector('#entry-list').textContent), 'today record not listed');
+  assert.ok(/500/.test(d.querySelector('#entry-months').textContent), 'today record not listed');
   assert.equal(d.querySelector('.range-tab.is-active').getAttribute('data-range'),
     'thisMonth', 'default period should be untouched');
   assert.equal(d.querySelector('#today-net').textContent, '\u20B9500.00');
@@ -516,10 +585,10 @@ check('a custom range is widened rather than discarded', () => {
   const old = C.addDaysIso(today, -45);
   addTo(w, 'sale', 777, old);
 
-  assert.ok(/777/.test(d.querySelector('#entry-list').textContent),
+  assert.ok(/777/.test(d.querySelector('#entry-months').textContent),
     'out-of-range record must be revealed');
   // both the old window and the new date stay visible
-  assert.ok(/100/.test(d.querySelector('#entry-list').textContent),
+  assert.ok(/100/.test(d.querySelector('#entry-months').textContent),
     'the existing record should not be dropped from view');
 });
 
@@ -601,7 +670,7 @@ check('a custom expense name appears in the breakdowns', () => {
 });
 
 check('quantity is shown on the record and kept when editing', () => {
-  const withQty = $$('#entry-list .entry').find((b) => /kg/.test(b.textContent));
+  const withQty = $$('#entry-months .entry').find((b) => /kg/.test(b.textContent));
   assert.ok(withQty, 'no entry shows its quantity');
   withQty.dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok($('#input-qty').value.length > 0, 'quantity not prefilled on edit');
