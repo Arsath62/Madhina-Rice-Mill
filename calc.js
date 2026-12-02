@@ -481,6 +481,26 @@
   var MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June',
                     'July', 'August', 'September', 'October', 'November', 'December'];
 
+  var DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  /**
+   * Split an ISO date into the bits a day header needs. Computed from the
+   * calendar, not from Date parsing quirks: 'YYYY-MM-DD' is parsed as UTC
+   * midnight, so getUTCDay() is the correct weekday everywhere.
+   *
+   * dateParts('2026-12-02') -> { day: 2, dow: 3, dowShort: 'Wed', monthKey }
+   */
+  function dateParts(iso) {
+    var t = Date.parse(iso + 'T00:00:00Z');
+    var dow = isNaN(t) ? 0 : new Date(t).getUTCDay();
+    return {
+      day: parseInt(iso.slice(8, 10), 10),
+      dow: dow,
+      dowShort: DOW_SHORT[dow],
+      monthKey: iso.slice(0, 7)
+    };
+  }
+
   /** 'YYYY-MM' -> 'December 2026' */
   function monthLabelLong(key) {
     var y = key.slice(0, 4);
@@ -494,6 +514,110 @@
     y += Math.floor(m / 12);
     m = ((m % 12) + 12) % 12;
     return y + '-' + pad2(m + 1);
+  }
+
+  /**
+   * The months a ledger can be shown for, newest first.
+   *
+   * Deliberately NOT derived from the data alone: a month with no records yet
+   * must still be reachable, otherwise "this month" would be missing from the
+   * switcher until the first entry was saved. So the span runs from the oldest
+   * record (or today) up to today, always including today's month.
+   */
+  function monthKeysUpTo(entries, today) {
+    var t = today || todayIso();
+    var newest = monthKeyOf(t);
+    var keys = monthsWithData(entries);
+    var oldest = keys.length ? keys[keys.length - 1] : newest;
+    if (oldest > newest) oldest = newest;          // future-dated record
+    var out = [];
+    var key = newest;
+    var guard = 0;
+    while (key >= oldest && guard < 600) {          // 50 years is plenty
+      out.push(key);
+      key = shiftMonthKey(key, -1);
+      guard++;
+    }
+    return out;
+  }
+
+  /**
+   * Group entries into a month ledger: one block per day that has records,
+   * newest day first. Each day carries its own P&L plus the entries in it,
+   * which is exactly what the daily ledger screen renders.
+   */
+  function monthLedger(entries, key) {
+    var bounds = monthKeyBounds(key);
+    var inMonth = filterByRange(entries, bounds.from, bounds.to).slice();
+
+    inMonth.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1; // newest first
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    var days = [];
+    var byDate = {};
+    for (var i = 0; i < inMonth.length; i++) {
+      var e = inMonth[i];
+      if (!byDate[e.date]) {
+        byDate[e.date] = { date: e.date, entries: [], pnl: null };
+        days.push(byDate[e.date]);
+      }
+      byDate[e.date].entries.push(e);
+    }
+    for (var j = 0; j < days.length; j++) {
+      days[j].pnl = computePnl(days[j].entries);
+    }
+
+    return {
+      monthKey: key,
+      label: monthLabelLong(key),
+      from: bounds.from,
+      to: bounds.to,
+      days: days,
+      entries: inMonth,
+      pnl: computePnl(inMonth),
+      isEmpty: inMonth.length === 0
+    };
+  }
+
+  /**
+   * Money split into named buckets, largest first, for a pie/donut chart.
+   * Returns integer paise with `pct` already worked out (0 when empty), so
+   * the renderer never divides by zero.
+   */
+  function categorySplit(entries, side) {
+    var pnl = computePnl(entries);
+    var rows = [];
+
+    if (side === 'costs') {
+      rows.push({ key: 'husk-buy', label: 'Husk bought', icon: CATEGORY['husk-buy'].icon,
+                  paise: pnl.costs.huskBuy });
+      var byType = pnl.costs.byExpenseType;
+      var names = Object.keys(byType).sort(function (a, b) { return byType[b] - byType[a]; });
+      for (var i = 0; i < names.length; i++) {
+        rows.push({ key: 'expense:' + names[i], label: names[i], icon: CATEGORY.expense.icon,
+                    paise: byType[names[i]] });
+      }
+    } else {
+      rows.push({ key: 'sale', label: 'Rice mill sales', icon: CATEGORY.sale.icon,
+                  paise: pnl.revenue.sale });
+      rows.push({ key: 'husk-sell', label: 'Husk sold', icon: CATEGORY['husk-sell'].icon,
+                  paise: pnl.revenue.huskSell });
+      rows.push({ key: 'oilcake-sell', label: 'Oil cake sold', icon: CATEGORY['oilcake-sell'].icon,
+                  paise: pnl.revenue.oilcakeSell });
+    }
+
+    rows = rows.filter(function (r) { return r.paise > 0; });
+    rows.sort(function (a, b) { return b.paise - a.paise; });
+
+    var total = 0;
+    for (var k = 0; k < rows.length; k++) total += rows[k].paise;
+    for (var m = 0; m < rows.length; m++) {
+      rows[m].pct = total > 0 ? (rows[m].paise / total) * 100 : 0;
+    }
+
+    return { rows: rows, total: total };
   }
 
   /** All 'YYYY-MM' keys that contain at least one entry, newest first. */
@@ -641,6 +765,10 @@
     monthLabelLong: monthLabelLong,
     shiftMonthKey: shiftMonthKey,
     monthsWithData: monthsWithData,
+    dateParts: dateParts,
+    monthKeysUpTo: monthKeysUpTo,
+    monthLedger: monthLedger,
+    categorySplit: categorySplit,
     monthlyReport: monthlyReport,
     monthlyReportCsv: monthlyReportCsv
   };

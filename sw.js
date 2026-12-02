@@ -6,7 +6,7 @@
  * Bump CACHE_NAME whenever you change the files, otherwise old copies
  * keep being served.
  */
-var CACHE_NAME = 'madhina-rice-mill-v5';
+var CACHE_NAME = 'madhina-rice-mill-v6';
 var ASSETS = [
   './',
   './index.html',

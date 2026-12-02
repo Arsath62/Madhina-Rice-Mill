@@ -84,61 +84,160 @@
     <div class="quick-grid" id="quick-grid"><!-- built by app.js --></div>
   </section>
 
-  <!-- ================= P&L REPORT ================= -->
-  <section class="card" aria-labelledby="report-heading">
-    <div class="card-head">
-      <h2 id="report-heading">Profit &amp; Loss</h2>
-      <span class="pill" id="report-count">&nbsp;</span>
-    </div>
+  <!-- ================= SCREEN TABS ================= -->
+  <nav class="screen-tabs" id="screen-tabs" role="tablist" aria-label="Screen">
+    <button type="button" class="screen-tab is-active" role="tab" data-screen="ledger"
+            aria-selected="true">
+      <span class="screen-tab-icon" aria-hidden="true">&#128220;</span>
+      <span class="screen-tab-label">Records</span>
+    </button>
+    <button type="button" class="screen-tab" role="tab" data-screen="stats" aria-selected="false">
+      <span class="screen-tab-icon" aria-hidden="true">&#128202;</span>
+      <span class="screen-tab-label">Stats</span>
+    </button>
+    <button type="button" class="screen-tab" role="tab" data-screen="statement" aria-selected="false">
+      <span class="screen-tab-icon" aria-hidden="true">&#128196;</span>
+      <span class="screen-tab-label">Month sheet</span>
+    </button>
+  </nav>
 
-    <div class="range-tabs" id="range-tabs" role="tablist" aria-label="Report period">
-      <button type="button" class="range-tab" role="tab" data-range="today">Today</button>
-      <button type="button" class="range-tab" role="tab" data-range="yesterday">Yesterday</button>
-      <button type="button" class="range-tab is-active" role="tab" data-range="thisMonth" aria-selected="true">This month</button>
-      <button type="button" class="range-tab" role="tab" data-range="lastMonth">Last month</button>
-      <button type="button" class="range-tab" role="tab" data-range="last7">7 days</button>
-      <button type="button" class="range-tab" role="tab" data-range="all">All</button>
-    </div>
+  <!-- ================= SCREEN 1: MONTHLY LEDGER ================= -->
+  <section class="screen is-active" data-screen="ledger" aria-labelledby="ledger-heading">
+    <h2 class="sr-only" id="ledger-heading">Records by month</h2>
 
-    <div class="custom-range">
-      <label class="field field-inline">
-        <span class="field-label">From</span>
-        <input type="date" id="range-from">
-      </label>
-      <label class="field field-inline">
-        <span class="field-label">To</span>
-        <input type="date" id="range-to">
-      </label>
-    </div>
-
-    <div class="pnl-headline" id="pnl-headline">
-      <span class="pnl-label">Net result</span>
-      <output class="pnl-net" id="report-net">&mdash;</output>
-      <span class="pnl-margin" id="report-margin"></span>
-    </div>
-
-    <div class="pnl-columns">
-      <div class="pnl-col pnl-col-in">
-        <h3><span aria-hidden="true">&#8593;</span> Revenue</h3>
-        <ul class="breakdown" id="breakdown-revenue"></ul>
-        <p class="breakdown-total"><span>Total in</span> <b id="report-revenue">&mdash;</b></p>
+    <section class="card ledger-card" aria-labelledby="entries-heading">
+      <!-- month switcher -->
+      <div class="month-nav">
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-ledger-prev"
+                aria-label="Previous month">&#8249;</button>
+        <div class="month-nav-label">
+          <h2 id="entries-heading" class="ledger-month">Month</h2>
+          <select id="ledger-month-select" class="month-select" aria-label="Choose month"></select>
+        </div>
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-ledger-next"
+                aria-label="Next month">&#8250;</button>
       </div>
-      <div class="pnl-col pnl-col-out">
-        <h3><span aria-hidden="true">&#8595;</span> Costs</h3>
-        <ul class="breakdown" id="breakdown-costs"></ul>
-        <p class="breakdown-total"><span>Total out</span> <b id="report-costs">&mdash;</b></p>
-      </div>
-    </div>
 
-    <!-- Daily bars -->
-    <h3 class="sub-heading" id="daily-heading">Day by day</h3>
-    <div class="chart" id="chart" role="img" aria-labelledby="daily-heading">
-      <p class="empty-note" id="chart-empty">No entries in this period yet.</p>
-    </div>
+      <!-- month totals, like the reference: in / out / net -->
+      <dl class="ledger-totals">
+        <div class="ledger-total ledger-total--in">
+          <dt>Income</dt>
+          <dd id="ledger-income">&mdash;</dd>
+        </div>
+        <div class="ledger-total ledger-total--out">
+          <dt>Exp.</dt>
+          <dd id="ledger-costs">&mdash;</dd>
+        </div>
+        <div class="ledger-total ledger-total--net">
+          <dt>Total</dt>
+          <dd id="ledger-net">&mdash;</dd>
+        </div>
+      </dl>
+
+      <p class="card-hint" id="entries-hint">
+        Every record in this month, grouped by day. Tap one to edit or delete it.
+      </p>
+
+      <div id="entry-months"><!-- day groups built by app.js --></div>
+    </section>
+
+    <!-- P&L for the chosen range sits under the ledger -->
+    <section class="card" aria-labelledby="report-heading">
+      <div class="card-head">
+        <h2 id="report-heading">Profit &amp; Loss</h2>
+        <span class="pill" id="report-count">&nbsp;</span>
+      </div>
+
+      <div class="range-tabs" id="range-tabs" role="tablist" aria-label="Report period">
+        <button type="button" class="range-tab" role="tab" data-range="today">Today</button>
+        <button type="button" class="range-tab" role="tab" data-range="yesterday">Yesterday</button>
+        <button type="button" class="range-tab is-active" role="tab" data-range="thisMonth" aria-selected="true">This month</button>
+        <button type="button" class="range-tab" role="tab" data-range="lastMonth">Last month</button>
+        <button type="button" class="range-tab" role="tab" data-range="last7">7 days</button>
+        <button type="button" class="range-tab" role="tab" data-range="all">All</button>
+      </div>
+
+      <div class="custom-range">
+        <label class="field field-inline">
+          <span class="field-label">From</span>
+          <input type="date" id="range-from">
+        </label>
+        <label class="field field-inline">
+          <span class="field-label">To</span>
+          <input type="date" id="range-to">
+        </label>
+      </div>
+
+      <div class="pnl-headline" id="pnl-headline">
+        <span class="pnl-label">Net result</span>
+        <output class="pnl-net" id="report-net">&mdash;</output>
+        <span class="pnl-margin" id="report-margin"></span>
+      </div>
+
+      <div class="pnl-columns">
+        <div class="pnl-col pnl-col-in">
+          <h3><span aria-hidden="true">&#8593;</span> Revenue</h3>
+          <ul class="breakdown" id="breakdown-revenue"></ul>
+          <p class="breakdown-total"><span>Total in</span> <b id="report-revenue">&mdash;</b></p>
+        </div>
+        <div class="pnl-col pnl-col-out">
+          <h3><span aria-hidden="true">&#8595;</span> Costs</h3>
+          <ul class="breakdown" id="breakdown-costs"></ul>
+          <p class="breakdown-total"><span>Total out</span> <b id="report-costs">&mdash;</b></p>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ================= SCREEN 2: STATS ================= -->
+  <section class="screen" data-screen="stats" aria-labelledby="stats-heading" hidden>
+    <h2 class="sr-only" id="stats-heading">Statistics</h2>
+
+    <section class="card stats-card">
+      <div class="month-nav">
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-stats-prev"
+                aria-label="Previous month">&#8249;</button>
+        <div class="month-nav-label">
+          <span id="stats-month" class="ledger-month">&nbsp;</span>
+          <select id="stats-month-select" class="month-select" aria-label="Choose month"></select>
+        </div>
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-stats-next"
+                aria-label="Next month">&#8250;</button>
+      </div>
+
+      <div class="split-tabs" id="split-tabs" role="tablist" aria-label="What to chart">
+        <button type="button" class="split-tab is-active" role="tab" data-split="costs" aria-selected="true">
+          Where money went
+        </button>
+        <button type="button" class="split-tab" role="tab" data-split="revenue" aria-selected="false">
+          Where money came from
+        </button>
+      </div>
+
+      <div class="donut-wrap" id="donut-wrap">
+        <div class="donut" id="donut" role="img" aria-labelledby="donut-legend"></div>
+        <p class="empty-note" id="donut-empty" hidden>No records in this month yet.</p>
+      </div>
+
+      <ul class="donut-legend" id="donut-legend"><!-- built by app.js --></ul>
+    </section>
+
+    <section class="card" aria-labelledby="days-heading">
+      <div class="card-head">
+        <h2 id="days-heading">Day by day</h2>
+        <span class="pill" id="stats-days-pill">&nbsp;</span>
+      </div>
+      <div class="chart" id="chart" role="img" aria-labelledby="days-heading"></div>
+      <p class="empty-note" id="chart-empty" hidden>No entries in this month yet.</p>
+
+      <h3 class="sub-heading" id="best-heading">Best and quietest days</h3>
+      <ul class="best-days" id="best-days"></ul>
+    </section>
   </section>
 
   <!-- ================= MONTHLY STATEMENT ================= -->
-  <section class="card statement" aria-labelledby="statement-heading">
+  <section class="screen" data-screen="statement" aria-labelledby="statement-heading" hidden>
+  <section class="card statement">
     <div class="card-head no-print">
       <h2 id="statement-heading">Monthly statement</h2>
       <div class="statement-actions">
@@ -201,17 +300,6 @@
       </footer>
     </div>
   </section>
-
-  <!-- ================= ENTRIES ================= -->
-  <section class="card" aria-labelledby="entries-heading">
-    <div class="card-head">
-      <h2 id="entries-heading">All records</h2>
-      <span class="pill" id="entries-count">&nbsp;</span>
-    </div>
-    <p class="card-hint" id="entries-hint">
-      Everything ever entered, newest first. Tap a record to edit or delete it.
-    </p>
-    <div id="entry-months"><!-- month groups built by app.js --></div>
   </section>
 
 </main>

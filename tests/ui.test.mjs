@@ -455,7 +455,14 @@ check('a record saved for YESTERDAY appears in the list at once', () => {
   const w = freshApp([]);
   const yest = w.RiceMillCalc.addDaysIso(w.RiceMillCalc.todayIso(), -1);
   addTo(w, 'sale', 1750, yest);
-  assert.ok(/1,750/.test(w.document.querySelector('#entry-months').textContent),
+  // the ledger is month-scoped, so go to that month - it must be reachable
+  const d = w.document;
+  d.querySelector('#ledger-month-select').value =
+    w.RiceMillCalc.monthKeyOf(yest);
+  d.querySelector('#ledger-month-select')
+    .dispatchEvent(new w.Event('change', { bubbles: true }));
+
+  assert.ok(/1,750/.test(d.querySelector('#entry-months').textContent),
     "yesterday's record vanished from the list after saving");
 });
 
@@ -468,6 +475,9 @@ check('a record saved into LAST MONTH is revealed, not hidden', () => {
   addTo(w, 'sale', 999, lastMonthDate);
 
   const d = w.document;
+  assert.equal(d.querySelector('#entries-heading').textContent,
+    C.monthLabelLong(C.monthKeyOf(lastMonthDate)),
+    'the ledger did not follow the saved date');
   assert.ok(/999/.test(d.querySelector('#entry-months').textContent),
     "last month's record did not appear in the list");
   assert.equal(d.querySelector('#statement-month').textContent,
@@ -490,7 +500,7 @@ check('today card explains that records exist on other days', () => {
     'show-all button should be offered');
 });
 
-check('the record list always shows every record, whatever the period', () => {
+check('the ledger is never narrowed by the P&L report period', () => {
   const w = freshApp([]);
   const C = w.RiceMillCalc;
   const today = C.todayIso();
@@ -500,17 +510,53 @@ check('the record list always shows every record, whatever the period', () => {
   addTo(w, 'sale', 500, today);        // today
 
   const d = w.document;
-  // switch the report to Today only - the list must NOT shrink
+
+  // The report period is Today. It must not touch what the ledger shows, and
+  // every month that holds a record must be selectable in the switcher.
   d.querySelector('.range-tab[data-range="today"]')
     .dispatchEvent(new w.Event('click', { bubbles: true }));
 
+  const options = Array.from(d.querySelectorAll('#ledger-month-select option'))
+    .map((o) => o.value);
+  assert.ok(options.includes(C.monthKeyOf(today)), 'this month missing from switcher');
+  assert.ok(options.includes(C.monthKeyOf(lastMonth)), 'last month missing from switcher');
+
   const text = d.querySelector('#entry-months').textContent;
-  assert.ok(/1,750/.test(text), 'previous-month record vanished from the list');
-  assert.ok(/500/.test(text), "today's record vanished from the list");
-  assert.equal(d.querySelector('#entries-count').textContent, '2 records');
+  assert.ok(/500/.test(text), "today's record missing from this month's ledger");
 });
 
-check('the record list is grouped by month with per-month totals', () => {
+check('every month with a record is reachable, and the ledger follows', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+
+  // enter today's record first, then the backdated one: the ledger follows
+  // the most recent save, which is the backdated record
+  addTo(w, 'sale', 500, today);
+  addTo(w, 'sale', 1750, lastMonth);
+
+  const d = w.document;
+  // saving the backdated record left the ledger on last month
+  assert.equal(d.querySelector('#entries-heading').textContent,
+    C.monthLabelLong(C.monthKeyOf(lastMonth)),
+    'the ledger should stay on the month that was just saved');
+  assert.ok(/1,750/.test(d.querySelector('#entry-months').textContent));
+
+  // and the switcher must be able to walk forward to today's month
+  const next = d.querySelector('#btn-ledger-next');
+  assert.equal(next.disabled, false, 'should be able to step forward a month');
+  next.dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#entries-heading').textContent,
+    C.monthLabelLong(C.monthKeyOf(today)));
+  assert.ok(/500/.test(d.querySelector('#entry-months').textContent),
+    "this month's record missing after stepping forward");
+  assert.equal(d.querySelector('#btn-ledger-next').disabled, true,
+    'cannot go past this month');
+});
+
+check('the ledger groups records into days with per-day totals', () => {
   const w = freshApp([]);
   const C = w.RiceMillCalc;
   const today = C.todayIso();
@@ -518,18 +564,28 @@ check('the record list is grouped by month with per-month totals', () => {
 
   addTo(w, 'sale', 1000, lastMonth);
   addTo(w, 'expense', 250, today);
+  addTo(w, 'sale', 400, today);
 
   const d = w.document;
-  const heads = Array.from(d.querySelectorAll('.month-head .month-head-label'))
-    .map((n) => n.textContent);
-  assert.equal(heads.length, 2, 'expected two month groups, got ' + heads.join('|'));
-  assert.ok(heads.includes(C.monthLabelLong(C.monthKeyOf(lastMonth))));
-  assert.ok(heads.includes(C.monthLabelLong(C.monthKeyOf(today))));
 
-  // each group header shows that month's net
-  const nets = Array.from(d.querySelectorAll('.month-head .month-head-net'))
-    .map((n) => n.textContent);
-  assert.ok(nets.some((x) => /1,000\.00/.test(x)), 'missing month net: ' + nets.join('|'));
+  // today's month: both today records sit in ONE day group
+  const groups = Array.from(d.querySelectorAll('#entry-months .day-group'));
+  assert.equal(groups.length, 1, 'expected one day group, got ' + groups.length);
+  assert.equal(groups[0].querySelectorAll('.entry').length, 2);
+
+  // the day header carries its own income / expense / net
+  const head = groups[0].querySelector('.day-head');
+  assert.ok(/400\.00/.test(head.querySelector('.day-in').textContent),
+    'day income missing: ' + head.querySelector('.day-in').textContent);
+  assert.ok(/250\.00/.test(head.querySelector('.day-out').textContent),
+    'day expense missing: ' + head.querySelector('.day-out').textContent);
+  assert.ok(/150\.00/.test(head.querySelector('.day-net').textContent),
+    'day net missing: ' + head.querySelector('.day-net').textContent);
+
+  // the month totals strip matches the whole month
+  assert.equal(d.querySelector('#ledger-net').textContent, '+\u20B9150.00');
+  assert.equal(d.querySelector('#ledger-income').textContent, '\u20B9400.00');
+  assert.equal(d.querySelector('#ledger-costs').textContent, '\u20B9250.00');
 });
 
 check('saving backdated records never loses earlier ones', () => {
@@ -547,11 +603,21 @@ check('saving backdated records never loses earlier ones', () => {
   const stored = JSON.parse(w.localStorage.getItem('madhina-rice-mill:v1')).entries;
   assert.equal(stored.length, 4, 'records were lost from storage');
 
-  const text = w.document.querySelector('#entry-months').textContent;
-  ['1,750', '500', '400', '200'].forEach((amt) => {
-    assert.ok(new RegExp(amt.replace(',', ',')).test(text),
-      'record ' + amt + ' missing from the list');
-  });
+  // nothing is lost: walk the ledger to each month and find its records
+  const d = w.document;
+  const sel = d.querySelector('#ledger-month-select');
+
+  sel.value = C.monthKeyOf(today);
+  sel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  const todayText = d.querySelector('#entry-months').textContent;
+  assert.ok(/400/.test(todayText) && /200/.test(todayText),
+    "today's expenses missing from this month");
+
+  sel.value = C.monthKeyOf(lastMonth);
+  sel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  const lastText = d.querySelector('#entry-months').textContent;
+  assert.ok(/1,750/.test(lastText), "last month's sale missing");
+  assert.ok(/500/.test(lastText), "last month's husk sale missing");
 });
 
 check('a record saved for TODAY needs no period switch', () => {
@@ -585,11 +651,18 @@ check('a custom range is widened rather than discarded', () => {
   const old = C.addDaysIso(today, -45);
   addTo(w, 'sale', 777, old);
 
+  // The range widens to cover both, so the P&L never drops a record the user
+  // just entered...
+  assert.equal(d.querySelector('#range-from').value, old,
+    'range should widen back to the new date');
+  assert.equal(d.querySelector('#range-to').value, today,
+    'range should keep its original end');
+
+  // ...and the ledger jumps to the month that was just saved.
+  assert.equal(d.querySelector('#entries-heading').textContent,
+    C.monthLabelLong(C.monthKeyOf(old)));
   assert.ok(/777/.test(d.querySelector('#entry-months').textContent),
     'out-of-range record must be revealed');
-  // both the old window and the new date stay visible
-  assert.ok(/100/.test(d.querySelector('#entry-months').textContent),
-    'the existing record should not be dropped from view');
 });
 
 console.log('\n--- Quantity, rate and custom expense names ---');
@@ -679,6 +752,136 @@ check('quantity is shown on the record and kept when editing', () => {
 });
 
 console.log('\n--- Chart & CSV ---');
+
+console.log('\n--- Screens ---');
+
+check('three screens exist and only one is visible', () => {
+  const d = freshApp([]).document;
+  const tabs = Array.from(d.querySelectorAll('.screen-tab')).map((t) => t.getAttribute('data-screen'));
+  assert.deepEqual(tabs, ['ledger', 'stats', 'statement']);
+
+  const visible = Array.from(d.querySelectorAll('.screen')).filter((n) => !n.hidden);
+  assert.equal(visible.length, 1, 'exactly one screen should be visible');
+  assert.equal(visible[0].getAttribute('data-screen'), 'ledger');
+});
+
+check('tapping Stats switches screens and hides the ledger', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 5000);
+  addTo(w, 'expense', 1200, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('.screen[data-screen="ledger"]').hidden, true);
+  assert.equal(d.querySelector('.screen[data-screen="stats"]').hidden, false);
+  assert.ok(d.querySelector('.screen-tab[data-screen="stats"]').classList.contains('is-active'));
+
+  // and back
+  d.querySelector('.screen-tab[data-screen="ledger"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('.screen[data-screen="ledger"]').hidden, false);
+});
+
+check('the donut is drawn from real proportions, not a fixed picture', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 5000, today);
+  addTo(w, 'expense', 3000, today);   // 75% of outgoing
+  addTo(w, 'husk-buy', 1000, today);  // 25%
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const donut = d.querySelector('#donut');
+  assert.ok(/conic-gradient/.test(donut.style.background),
+    'donut should be a conic gradient, got: ' + donut.style.background);
+
+  const legend = Array.from(d.querySelectorAll('#donut-legend .legend-row'));
+  assert.equal(legend.length, 2, 'expected two cost buckets');
+  assert.equal(legend[0].querySelector('.legend-name').textContent, 'Electricity');
+  assert.equal(legend[0].querySelector('.legend-pct').textContent, '75%');
+  assert.equal(legend[1].querySelector('.legend-name').textContent, 'Husk bought');
+  assert.equal(legend[1].querySelector('.legend-pct').textContent, '25%');
+
+  // the centre shows the total that the percentages are of
+  assert.equal(d.querySelector('.donut-centre-value').textContent, '\u20B94,000.00');
+});
+
+check('switching to the income side re-charts revenue', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 3000, today);
+  addTo(w, 'husk-sell', 1000, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  d.querySelector('.split-tab[data-split="revenue"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const names = Array.from(d.querySelectorAll('#donut-legend .legend-name'))
+    .map((n) => n.textContent);
+  assert.deepEqual(names, ['Rice mill sales', 'Husk sold']);
+  assert.equal(d.querySelector('.donut-centre-label').textContent, 'Total in');
+  assert.equal(d.querySelector('.donut-centre-value').textContent, '\u20B94,000.00');
+});
+
+check('an empty month says so instead of drawing a fake chart', () => {
+  const w = freshApp([]);
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#donut-empty').hidden, false);
+  assert.equal(d.querySelectorAll('#donut-legend .legend-row').length, 0);
+  assert.equal(d.querySelector('#donut').style.background, 'var(--line)');
+});
+
+check('best and quietest days come from the month', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  // today and yesterday - both inside this month whatever the date is
+  addTo(w, 'sale', 9000, today);
+  addTo(w, 'expense', 500, C.addDaysIso(today, -1));
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const rows = Array.from(d.querySelectorAll('#best-days .best-row'));
+  assert.equal(rows.length, 3, 'best, quietest, average');
+  assert.ok(/9,000/.test(rows[0].textContent), rows[0].textContent);
+  assert.ok(/500/.test(rows[1].textContent), rows[1].textContent);
+  assert.equal(d.querySelector('#stats-days-pill').textContent, '2 days');
+});
+
+check('the stats month follows the ledger when it is changed', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+  addTo(w, 'sale', 1750, lastMonth);
+
+  const d = w.document;
+  // saving left the ledger on last month; Stats must open on the same month
+  d.querySelector('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#stats-month').textContent,
+    C.monthLabelLong(C.monthKeyOf(lastMonth)));
+
+  d.querySelector('.split-tab[data-split="revenue"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.ok(/1,750/.test(d.querySelector('#donut-legend').textContent),
+    'donut should show last month\'s revenue');
+});
 
 check('chart renders a bar per day', () => {
   $('.range-tab[data-range="all"]').dispatchEvent(new window.Event('click', { bubbles: true }));
