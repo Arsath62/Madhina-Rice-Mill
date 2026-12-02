@@ -234,17 +234,51 @@
       <fieldset class="fieldset" id="expense-type-fieldset" hidden>
         <legend class="field-label">Kind of expense</legend>
         <div class="chip-row" id="expense-types" role="radiogroup" aria-label="Kind of expense"></div>
+
+        <!-- free-text name, only when "Other" is chosen -->
+        <div class="custom-name" id="custom-name-wrap" hidden>
+          <label class="field field-tight">
+            <span class="field-label">Name it <span class="optional">(yours)</span></span>
+            <input type="text" id="input-custom-name" maxlength="24" autocomplete="off"
+                   placeholder="e.g. Diesel, Tractor hire" aria-describedby="custom-name-hint">
+          </label>
+          <p class="field-hint" id="custom-name-hint">Saved as its own line in the report.</p>
+        </div>
       </fieldset>
+
+      <!-- quantity and rate, shown only for husk and oil cake -->
+      <div class="measure-grid" id="measure-fields" hidden>
+        <label class="field field-tight">
+          <span class="field-label">Quantity <span class="unit-tag" id="qty-unit">kg</span></span>
+          <div class="suffix-wrap">
+            <input type="text" id="input-qty" inputmode="decimal" autocomplete="off"
+                   placeholder="0" aria-describedby="qty-error">
+            <span class="suffix" aria-hidden="true">kg</span>
+          </div>
+          <span class="field-error" id="qty-error" role="alert"></span>
+        </label>
+
+        <label class="field field-tight" id="rate-field">
+          <span class="field-label">Rate <span class="unit-tag">per kg</span></span>
+          <div class="suffix-wrap">
+            <span class="prefix" aria-hidden="true">&#8377;</span>
+            <input type="text" id="input-rate" inputmode="decimal" autocomplete="off"
+                   placeholder="0.00" aria-describedby="rate-error">
+          </div>
+          <span class="field-error" id="rate-error" role="alert"></span>
+        </label>
+      </div>
 
       <!-- amount -->
       <label class="field">
-        <span class="field-label">Amount</span>
+        <span class="field-label" id="amount-label">Amount</span>
         <div class="amount-wrap">
           <span class="amount-prefix" aria-hidden="true">&#8377;</span>
           <input type="text" id="input-amount" class="amount-input"
                  inputmode="decimal" autocomplete="off" placeholder="0.00"
                  aria-describedby="amount-error">
         </div>
+        <span class="field-hint" id="amount-hint" hidden></span>
         <span class="field-error" id="amount-error" role="alert"></span>
       </label>
 

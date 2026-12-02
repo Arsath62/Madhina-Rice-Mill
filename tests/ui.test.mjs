@@ -55,6 +55,13 @@ const $$ = (s) => Array.from(doc.querySelectorAll(s));
 
 const TODAY = window.RiceMillCalc.todayIso();
 
+const MEASURED = { 'husk-sell': true, 'husk-buy': true, 'oilcake-sell': true };
+
+function closeModalForTest() {
+  const closer = $('#modal').querySelector('[data-close]');
+  if (closer) closer.dispatchEvent(new window.Event('click', { bubbles: true }));
+}
+
 function addEntry(type, amount, opts = {}) {
   // open the modal via the quick-add tile (real user path)
   const tile = $(`.quick-btn[data-type="${type}"]`);
@@ -67,9 +74,37 @@ function addEntry(type, amount, opts = {}) {
     chip.dispatchEvent(new window.Event('click', { bubbles: true }));
   }
 
-  const amountInput = $('#input-amount');
-  amountInput.value = String(amount);
-  amountInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  if (opts.customName) {
+    const other = $('#expense-types .chip[data-expense-type="Other"]');
+    other.dispatchEvent(new window.Event('click', { bubbles: true }));
+    const nameInput = $('#input-custom-name');
+    nameInput.value = opts.customName;
+    nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+
+  // Husk and oil cake now need a quantity; husk also needs a rate, and the
+  // amount is derived from them. Pick numbers that produce `amount` exactly.
+  if (MEASURED[type]) {
+    const qty = opts.qty !== undefined ? opts.qty : 100;
+    const qtyInput = $('#input-qty');
+    qtyInput.value = String(qty);
+    qtyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    if (type !== 'oilcake-sell') {
+      const rate = opts.rate !== undefined ? opts.rate : amount / qty;
+      const rateInput = $('#input-rate');
+      rateInput.value = String(rate);
+      rateInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    } else {
+      const amountInput = $('#input-amount');
+      amountInput.value = String(amount);
+      amountInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    }
+  } else {
+    const amountInput = $('#input-amount');
+    amountInput.value = String(amount);
+    amountInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
 
   if (opts.date) $('#input-date').value = opts.date;
   if (opts.note) $('#input-note').value = opts.note;
@@ -261,7 +296,9 @@ check('statement renders a summary and a day table', () => {
   const months = window.RiceMillCalc.monthsWithData(validEntries);
   assert.ok(months.length > 0, 'no months derived from entries');
   const cells = $$('#doc-summary .sum-cell');
-  assert.equal(cells.length, 6, 'expected 6 summary cells');
+  // 6 base cells + up to 3 quantity cells when husk/oil cake were recorded
+  assert.ok(cells.length >= 6 && cells.length <= 9,
+    'expected 6-9 summary cells, got ' + cells.length);
   assert.ok($('#doc-days').children.length > 0, 'no day rows rendered');
   cells.forEach((c) => assert.ok(!/NaN|undefined/.test(c.textContent), 'bad summary cell'));
 });
@@ -365,6 +402,92 @@ check('month CSV export is well formed', () => {
   lines.forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in month csv: ' + l));
 });
 
+console.log('\n--- Quantity, rate and custom expense names ---');
+
+check('husk shows quantity AND rate, and derives the amount', () => {
+  $('#modal').hidden || closeModalForTest();
+  addEntry('husk-sell', 15625, { qty: 1250, rate: 12.5 });
+  const saved = JSON.parse(window.localStorage.getItem('madhina-rice-mill:v1'))
+    .entries.filter((e) => e.type === 'husk-sell').pop();
+  assert.equal(saved.qtyKg, 1250);
+  assert.equal(saved.ratePaise, 1250); // 12.50 rupees = 1250 paise
+  assert.equal(saved.paise, 1562500);
+});
+
+check('oil cake asks for quantity but no rate', () => {
+  const tile = $('.quick-btn[data-type="oilcake-sell"]');
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#measure-fields').hidden, false, 'quantity should show');
+  assert.equal($('#rate-field').hidden, true, 'rate should be hidden');
+  assert.equal($('#input-amount').readOnly, false, 'amount stays editable');
+  $('#modal').querySelector('[data-close]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+});
+
+check('a plain sale asks for neither quantity nor rate', () => {
+  const tile = $('.quick-btn[data-type="sale"]');
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#measure-fields').hidden, true);
+  $('#modal').querySelector('[data-close]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+});
+
+check('a husk entry without a quantity is rejected', () => {
+  const tile = $('.quick-btn[data-type="husk-sell"]');
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  $('#input-qty').value = '';
+  $('#input-amount').value = '500';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal($('#modal').hidden, false, 'modal must stay open');
+  assert.ok($('#qty-error').textContent.length > 0, 'quantity error must show');
+  $('#modal').querySelector('[data-close]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+});
+
+check('Other reveals a name box and refuses to save it blank', () => {
+  const tile = $('.quick-btn[data-type="expense"]');
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#custom-name-wrap').hidden, true, 'hidden for Electricity');
+  $('#expense-types .chip[data-expense-type="Other"]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#custom-name-wrap').hidden, false, 'shown for Other');
+
+  $('#input-amount').value = '500';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal($('#modal').hidden, false, 'blank custom name must not save');
+
+  $('#input-custom-name').value = 'Diesel';
+  $('#entry-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal($('#modal').hidden, true, 'should save once named');
+});
+
+check('a custom expense name becomes a reusable chip', () => {
+  const tile = $('.quick-btn[data-type="expense"]');
+  tile.dispatchEvent(new window.Event('click', { bubbles: true }));
+  const chip = $('#expense-types .chip[data-expense-type="Diesel"]');
+  assert.ok(chip, 'Diesel chip should exist for one-tap reuse');
+  chip.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#custom-name-wrap').hidden, true, 'picking it needs no re-typing');
+  $('#modal').querySelector('[data-close]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+});
+
+check('a custom expense name appears in the breakdowns', () => {
+  const onScreen = $('#breakdown-costs').textContent;
+  assert.ok(/Diesel/.test(onScreen), 'missing from the on-screen report');
+  const statement = $('#doc-breakdown').textContent;
+  assert.ok(/Diesel/.test(statement), 'missing from the printed statement');
+});
+
+check('quantity is shown on the record and kept when editing', () => {
+  const withQty = $$('#entry-list .entry').find((b) => /kg/.test(b.textContent));
+  assert.ok(withQty, 'no entry shows its quantity');
+  withQty.dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok($('#input-qty').value.length > 0, 'quantity not prefilled on edit');
+  $('#modal').querySelector('[data-close]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+});
+
 console.log('\n--- Chart & CSV ---');
 
 check('chart renders a bar per day', () => {
@@ -381,7 +504,8 @@ check('CSV export produces the expected header and rows', () => {
   const entries = validEntries;
   const csv = window.RiceMillCalc.toCsv(entries);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'Date,Type,Expense Type,Amount (Rs),Note');
+  assert.equal(lines[0],
+    'Date,Type,Expense Type,Quantity (kg),Rate (Rs/kg),Amount (Rs),Note');
   assert.equal(lines.length, entries.length + 1);
   lines.slice(1).forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in csv: ' + l));
 });
