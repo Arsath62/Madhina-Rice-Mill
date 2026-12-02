@@ -57,26 +57,54 @@ Net     = Revenue - Costs
 Report periods: Today, Yesterday, This month, Last month, last 7 days, All
 time, or any custom From/To dates.
 
-## Two views of the numbers
+## Three screens
 
-### 1. On the phone (daily)
+The app is split into three screens, switched with the tabs under the header.
+Each one answers a different question.
 
-The main screen: today's profit/loss in large type, the P&L for whatever
-period is tapped, and a day-by-day bar chart.
+### 1. Records — what happened, day by day
 
-Below that, **All records** shows the complete history — every entry ever
-saved, newest first, **grouped by month with each month's net total**.
+A monthly ledger in the shape people already know from money apps:
 
-> This list is deliberately **not** filtered by the report period. An earlier
-> version filtered it, which meant a record backdated outside the visible
-> range appeared nowhere on screen and looked exactly like lost data. The P&L
-> and the statement narrow themselves; the record list must always show
-> everything.
+```
+‹           December 2026           ›
+   Income          Exp.           Total
+ 31,900.00     3,050.00       28,850.00
+
+ 2  Wed   ₹3,400.00   ₹400.00   +₹3,000.00
+    🌾 Sales                      + ₹3,000.00
+    🧾 Electricity                 − ₹400.00
+ 1  Tue   ₹2,900.00   ₹1,800.00  +₹1,100.00
+    ...
+```
+
+- one block per **day** that has records, newest first
+- each day header shows that day's income, expense and net
+- the strip at the top is the **whole month** in / out / net
+- ‹ › step through months; a dropdown jumps straight to any month
+
+Months are never empty of history: the switcher always covers **every month
+that holds a record** plus the current month, so nothing can be out of reach.
+Saving a backdated record moves the ledger to that record's month.
+
+> This screen is **not** filtered by the report period. An earlier version
+> was, which meant a record backdated outside the visible range appeared
+> nowhere on screen and looked exactly like lost data.
+
+### 2. Stats — where the money went
+
+- a **donut chart** of the month, drawn with a CSS `conic-gradient` (no chart
+  library, no canvas, works offline)
+- one tab for where money went (costs) and one for where it came from
+- a legend with each bucket's **share and amount**
+- best day, quietest day and average per day
+- the day-by-day bar chart
+
+### 3. Month sheet — on paper
 
 ### 2. On paper (monthly statement)
 
-A separate **Monthly statement** section, designed to be printed or saved as
-PDF and handed to an accountant or kept in a folder:
+The printable statement, designed to be printed or saved as PDF and handed to an accountant or kept in a folder:
 
 - Month switcher (arrows or dropdown; shows only months that have data).
 - Summary strip: revenue, costs, net, **days worked**, **average per worked
@@ -162,7 +190,7 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 `.github/workflows/ci.yml` runs on every push and pull request to `main`:
 
 1. `npm ci` (reproducible install from `package-lock.json`)
-2. the 37 unit tests
+2. the 45 unit tests
 3. the 42 jsdom UI checks
 4. a guard that every shipped file exists and parses (`node --check`,
    `JSON.parse` on the manifest), so a broken file cannot reach `main`
@@ -177,8 +205,8 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `index.html` | Markup and layout skeleton. |
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
-| `tests/calc.test.mjs` | Unit tests for the money engine (37 tests). |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI (42 checks). |
+| `tests/calc.test.mjs` | Unit tests for the money engine (45 tests). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (58 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM

@@ -30,6 +30,10 @@
     customTo: null,
     editingId: null,
     statementMonth: null,
+    ledgerMonth: null,      // 'YYYY-MM' shown in the Records ledger
+    statsMonth: null,       // 'YYYY-MM' shown in Stats
+    statsSide: 'costs',     // which side of the P&L the donut charts
+    screen: 'ledger',       // 'ledger' | 'stats' | 'statement'
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     draftCustomName: '',
@@ -753,76 +757,102 @@
    * Render: entry list
    * ================================================================ */
 
-  /**
-   * Render the complete history, grouped by month.
+  /* ================================================================ *
+   * Render: the monthly ledger (screen 1)
    *
-   * This list is deliberately NOT filtered by the report period. Filtering it
-   * was the source of a bad bug: a record backdated outside the visible range
-   * was still stored, but appeared nowhere on screen, which looked exactly
-   * like data loss. The P&L and statement narrow themselves; the record list
-   * must always show everything so nothing can ever go missing.
-   */
-  function renderEntryList() {
+   * One block per day, newest day first, with that day's own totals - the
+   * shape people already know from money apps. The ledger is scoped to a
+   * MONTH the user picks, and the month switcher always covers every month
+   * that has data plus the current one, so no record can be out of reach.
+   * ================================================================ */
+
+  function renderLedger() {
     var host = $('#entry-months');
     host.textContent = '';
 
-    var entries = state.entries.slice().sort(function (a, b) {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1; // newest first
-      return (b.createdAt || 0) - (a.createdAt || 0);
-    });
+    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
+    if (!state.ledgerMonth || keys.indexOf(state.ledgerMonth) === -1) {
+      state.ledgerMonth = keys[0];   // newest month
+    }
 
-    $('#entries-count').textContent =
-      entries.length + (entries.length === 1 ? ' record' : ' records');
+    var ledger = C.monthLedger(state.entries, state.ledgerMonth);
 
-    if (!entries.length) {
-      host.appendChild(el('p', 'list-empty', 'No records yet. Tap + to add the first one.'));
+    $('#entries-heading').textContent = ledger.label;
+    $('#ledger-income').textContent = formatMoney(ledger.pnl.revenue.total);
+    $('#ledger-costs').textContent = formatMoney(ledger.pnl.costs.total);
+
+    var netNode = $('#ledger-net');
+    netNode.textContent = formatMoney(ledger.pnl.net, { showPlus: true });
+    netNode.classList.toggle('is-loss', ledger.pnl.net < 0);
+
+    var count = ledger.entries.length;
+    var countNode = $('#entries-hint');
+    if (countNode) {
+      countNode.textContent = count
+        ? count + (count === 1 ? ' record' : ' records') + ' in ' + ledger.label +
+          ' \u00B7 tap one to edit or delete it.'
+        : 'No records in ' + ledger.label + ' yet.';
+    }
+
+    fillMonthSelect('#ledger-month-select', keys, state.ledgerMonth);
+
+    // can't go past the newest month (that is "this month"); can go back to
+    // the oldest month that has any data
+    var newest = keys[0];
+    $('#btn-ledger-next').disabled = state.ledgerMonth >= newest;
+    $('#btn-ledger-prev').disabled = state.ledgerMonth <= keys[keys.length - 1];
+
+    if (ledger.isEmpty) {
+      host.appendChild(el('p', 'list-empty',
+        'Nothing recorded in ' + ledger.label + '. Tap + to add a record.'));
       return;
     }
 
-    // group by month, newest month first
-    var groups = [];
-    var byMonth = {};
-    entries.forEach(function (entry) {
-      var key = C.monthKeyOf(entry.date);
-      if (!byMonth[key]) {
-        byMonth[key] = { key: key, label: C.monthLabelLong(key), entries: [] };
-        groups.push(byMonth[key]);
-      }
-      byMonth[key].entries.push(entry);
+    ledger.days.forEach(function (day) {
+      host.appendChild(buildDayGroup(day));
     });
+  }
 
-    var today = C.todayIso();
-    var thisMonthKey = C.monthKeyOf(today);
+  /** One day: a header strip with the date and the day's totals, then rows. */
+  function buildDayGroup(day) {
+    var wrap = el('section', 'day-group');
 
-    groups.forEach(function (group) {
-      var head = el('div', 'month-head');
-      head.appendChild(el('span', 'month-head-label', group.label));
+    var head = el('div', 'day-head');
+    var dateBits = C.dateParts(day.date);
 
-      var sum = C.computePnl(group.entries);
-      var netNode = el('span', 'month-head-net' + (sum.net < 0 ? ' is-loss' : ''),
-        formatMoney(sum.net, { showPlus: true }));
-      head.appendChild(netNode);
+    var dateBox = el('div', 'day-date');
+    dateBox.appendChild(el('span', 'day-num', String(parseInt(day.date.slice(8, 10), 10))));
+    var dow = el('span', 'day-dow', dateBits.dowShort);
+    if (day.date === C.todayIso()) dow.classList.add('is-today');
+    dateBox.appendChild(dow);
+    head.appendChild(dateBox);
 
-      if (group.key === thisMonthKey) {
-        head.appendChild(el('span', 'month-head-tag', 'current'));
-      }
-      host.appendChild(head);
+    // income and expense for the day, right-aligned like a money app
+    var inNode = el('span', 'day-in',
+      day.pnl.revenue.total ? formatMoney(day.pnl.revenue.total) : '\u2014');
+    var outNode = el('span', 'day-out',
+      day.pnl.costs.total ? formatMoney(day.pnl.costs.total) : '\u2014');
+    head.appendChild(inNode);
+    head.appendChild(outNode);
 
-      var list = el('ul', 'entry-list');
-      // cap per month so a huge history stays fast on an old phone
-      var LIMIT = 100;
-      group.entries.slice(0, LIMIT).forEach(function (entry, index) {
-        list.appendChild(buildEntryRow(entry, index));
-      });
+    var netNode = el('span', 'day-net' + (day.pnl.net < 0 ? ' is-loss' : ''),
+      formatMoney(day.pnl.net, { showPlus: true }));
+    head.appendChild(netNode);
 
-      if (group.entries.length > LIMIT) {
-        list.appendChild(el('li', 'list-empty',
-          'Showing ' + LIMIT + ' of ' + group.entries.length +
-          '. Export to CSV for the rest.'));
-      }
+    wrap.appendChild(head);
 
-      host.appendChild(list);
+    var list = el('ul', 'entry-list');
+    var LIMIT = 40;   // a single day with more than this is already unusual
+    day.entries.slice(0, LIMIT).forEach(function (entry, index) {
+      list.appendChild(buildEntryRow(entry, index));
     });
+    if (day.entries.length > LIMIT) {
+      list.appendChild(el('li', 'list-empty',
+        'Showing ' + LIMIT + ' of ' + day.entries.length + '. Export to CSV for the rest.'));
+    }
+    wrap.appendChild(list);
+
+    return wrap;
   }
 
   /** One tappable record row. */
@@ -840,14 +870,11 @@
 
     var main = el('span', 'entry-main');
     var name = entry.type === 'expense'
-      ? cat.short + ' \u2013 ' + (entry.expenseType || 'Other')
+      ? (entry.expenseType || 'Other')
       : cat.short;
     main.appendChild(el('span', 'entry-name', name));
 
     var metaBits = [];
-    var rel = relativeDayLabel(entry.date);
-    metaBits.push(rel || prettyDate(entry.date));
-
     // quantity x rate, so the mill can see how the figure was reached
     if (typeof entry.qtyKg === 'number') {
       var qtyText = C.formatQuantity(entry.qtyKg) + ' kg';
@@ -856,9 +883,12 @@
       }
       metaBits.push(qtyText);
     }
-
     if (entry.note) metaBits.push(entry.note);
-    main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
+
+    // the category doubles as the row's label: Expenses read by their kind
+    if (entry.type !== 'expense') metaBits.push(cat.short);
+    if (metaBits.length) main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
+    else main.appendChild(el('span', 'entry-meta', entry.type === 'expense' ? 'Expense' : ''));
 
     var amount = el('span', 'entry-amount',
       (isRevenue ? '+ ' : '\u2212 ') + formatMoney(entry.paise));
@@ -874,13 +904,151 @@
   }
 
   /* ================================================================ *
+   * Render: Stats (screen 2)
+   * ================================================================ */
+
+  function renderStats() {
+    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
+    if (!state.statsMonth || keys.indexOf(state.statsMonth) === -1) {
+      state.statsMonth = keys[0];
+    }
+
+    var ledger = C.monthLedger(state.entries, state.statsMonth);
+    $('#stats-month').textContent = ledger.label;
+    fillMonthSelect('#stats-month-select', keys, state.statsMonth);
+
+    $('#btn-stats-next').disabled = state.statsMonth >= keys[0];
+    $('#btn-stats-prev').disabled = state.statsMonth <= keys[keys.length - 1];
+
+    // split tabs reflect the chosen side
+    Array.prototype.forEach.call(document.querySelectorAll('.split-tab'), function (tab) {
+      var on = tab.getAttribute('data-split') === state.statsSide;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    renderDonut(ledger);
+    renderChart(ledger.entries, { from: ledger.from, to: ledger.to });
+    renderBestDays(ledger);
+  }
+
+  var DONUT_COLORS = ['#e05a4e', '#f0913a', '#efc93d', '#8fbf4d', '#4bb3a5',
+                      '#4a90d9', '#9b7ede', '#d97ec4'];
+
+  /** A conic-gradient donut with a legend - no chart library, no canvas. */
+  function renderDonut(ledger) {
+    var donut = $('#donut');
+    var legend = $('#donut-legend');
+    var empty = $('#donut-empty');
+    donut.textContent = '';
+    legend.textContent = '';
+
+    var split = C.categorySplit(ledger.entries, state.statsSide);
+
+    if (!split.rows.length) {
+      donut.style.background = 'var(--line)';
+      empty.hidden = false;
+      empty.textContent = state.statsSide === 'costs'
+        ? 'No money went out in ' + ledger.label + '.'
+        : 'No money came in in ' + ledger.label + '.';
+      return;
+    }
+    empty.hidden = true;
+
+    // build the ring; a single slice just gets a solid ring
+    var stops = [];
+    var acc = 0;
+    split.rows.forEach(function (row, i) {
+      var color = DONUT_COLORS[i % DONUT_COLORS.length];
+      row.color = color;
+      var from = acc;
+      acc = Math.min(100, acc + row.pct);
+      stops.push(color + ' ' + from.toFixed(2) + '% ' + acc.toFixed(2) + '%');
+    });
+    donut.style.background = 'conic-gradient(' + stops.join(', ') + ')';
+
+    // centre figure
+    var centre = el('div', 'donut-centre');
+    centre.appendChild(el('span', 'donut-centre-label',
+      state.statsSide === 'costs' ? 'Total out' : 'Total in'));
+    centre.appendChild(el('span', 'donut-centre-value', formatMoney(split.total)));
+    donut.appendChild(centre);
+
+    split.rows.forEach(function (row) {
+      var li = el('li', 'legend-row');
+
+      var chip = el('span', 'legend-pct', Math.round(row.pct) + '%');
+      chip.style.background = row.color;
+      li.appendChild(chip);
+
+      var icon = el('span', 'legend-icon', row.icon);
+      icon.setAttribute('aria-hidden', 'true');
+      li.appendChild(icon);
+
+      li.appendChild(el('span', 'legend-name', row.label));
+      li.appendChild(el('span', 'legend-amount', formatMoney(row.paise)));
+      legend.appendChild(li);
+    });
+  }
+
+  function renderBestDays(ledger) {
+    var host = $('#best-days');
+    host.textContent = '';
+
+    var days = ledger.days.slice().sort(function (a, b) { return b.pnl.net - a.pnl.net; });
+
+    $('#stats-days-pill').textContent =
+      days.length + (days.length === 1 ? ' day' : ' days');
+
+    if (!days.length) {
+      host.appendChild(el('li', 'list-empty', 'No days recorded this month.'));
+      return;
+    }
+
+    function row(label, day) {
+      var li = el('li', 'best-row');
+      li.appendChild(el('span', 'best-label', label));
+      li.appendChild(el('span', 'best-date', prettyDate(day.date)));
+      li.appendChild(el('span', 'best-net' + (day.pnl.net < 0 ? ' is-loss' : ''),
+        formatMoney(day.pnl.net, { showPlus: true })));
+      return li;
+    }
+
+    host.appendChild(row('Best day', days[0]));
+    if (days.length > 1) host.appendChild(row('Quietest day', days[days.length - 1]));
+
+    var totalNet = ledger.pnl.net;
+    var avg = Math.round(totalNet / days.length);
+    var avgLi = el('li', 'best-row');
+    avgLi.appendChild(el('span', 'best-label', 'Average per day'));
+    avgLi.appendChild(el('span', 'best-date', days.length + ' days'));
+    avgLi.appendChild(el('span', 'best-net', formatMoney(avg, { showPlus: true })));
+    host.appendChild(avgLi);
+  }
+
+  /** Fill a <select> of months and mark the current one. */
+  function fillMonthSelect(selector, keys, current) {
+    var sel = $(selector);
+    if (!sel) return;
+    sel.textContent = '';
+    keys.forEach(function (key) {
+      var opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = C.monthLabelLong(key);
+      if (key === current) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  /* ================================================================ *
    * Full refresh
    * ================================================================ */
 
   function refresh() {
     renderToday();
     renderReport();
-    renderEntryList();
+    renderLedger();
+    renderStats();
     // custom expense names are derived from the data, so rebuild the chips
     buildExpenseChips();
     // Keep the statement month valid: if its records were all deleted,
@@ -1294,6 +1462,9 @@
     }
 
     closeModal();
+    // refresh first, then point the month screens at what was just saved, so
+    // the ledger is built for the right month in one pass
+    refresh();
     revealDate(date);
     refresh();
     bumpToday();
@@ -1311,8 +1482,16 @@
    * outside the current period, widen the period to cover it.
    */
   function revealDate(date) {
+    // Point every month-scoped screen at the month just saved. This runs even
+    // when the report range already covers the date: the point is that the
+    // ledger the user is looking at is the one holding the new record.
+    var savedMonth = C.monthKeyOf(date);
+    var moved = state.ledgerMonth !== savedMonth;
+    state.ledgerMonth = savedMonth;
+    state.statsMonth = savedMonth;
+
     var r = currentRange();
-    if (date >= r.from && date <= r.to) return;   // already visible
+    if (date >= r.from && date <= r.to) return moved;   // range already fine
 
     // A custom range becomes an explicit range spanning both periods, so the
     // user's own choice is respected rather than silently discarded.
@@ -1338,7 +1517,8 @@
 
     // The monthly statement must follow too, or it would still show a month
     // that has nothing to do with what was just saved.
-    state.statementMonth = C.monthKeyOf(date);
+    state.statementMonth = savedMonth;
+    return true;
   }
 
   /** Attach or clear quantity/rate on an entry, so edits never leave strays. */
@@ -1576,6 +1756,50 @@
    * Wire up
    * ================================================================ */
 
+  /* ================================================================ *
+   * Screens (Records / Stats / Month sheet)
+   * ================================================================ */
+
+  function showScreen(name) {
+    if (['ledger', 'stats', 'statement'].indexOf(name) === -1) return;
+    state.screen = name;
+
+    $$('.screen').forEach(function (node) {
+      var on = node.getAttribute('data-screen') === name;
+      node.classList.toggle('is-active', on);
+      node.hidden = !on;
+    });
+
+    $$('.screen-tab').forEach(function (tab) {
+      var on = tab.getAttribute('data-screen') === name;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    if (name === 'stats') renderStats();
+    if (name === 'statement') renderStatement();
+    if (name === 'ledger') renderLedger();
+
+    // a fresh screen should start at the top, not mid-scroll. Guarded: some
+    // embedded browsers (and test DOMs) do not implement scrolling.
+    if (typeof window.scrollTo === 'function') {
+      try { window.scrollTo(0, 0); } catch (e) { /* not scrollable */ }
+    }
+  }
+
+  function stepMonth(field, delta) {
+    // keys are newest-first, so a later month is a LOWER index
+    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
+    var i = keys.indexOf(state[field]);
+    if (i === -1) i = 0;
+    var next = keys[i - delta];
+    if (!next) return;               // already at an end
+    state[field] = next;
+
+    if (field === 'ledgerMonth') renderLedger();
+    else if (field === 'statsMonth') renderStats();
+  }
+
   function init() {
     state.entries = loadEntries();
 
@@ -1591,7 +1815,9 @@
     addRippleTo($('#fab'));
     $('#btn-add-today').addEventListener('click', function () { openModal('sale'); });
     $('#btn-show-all').addEventListener('click', function () {
-      // The full history is always rendered below, so just go to it.
+      // The ledger holds every month, so jump to it rather than changing the
+      // report period - the range must never decide what is visible.
+      showScreen('ledger');
       var target = $('#entries-heading');
       if (target && target.scrollIntoView) {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1678,6 +1904,35 @@
         toast('Storage is blocked - take a backup after entering records', true);
       }, 1200);
     }
+
+    // screens
+    $$('.screen-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        showScreen(tab.getAttribute('data-screen'));
+      });
+    });
+
+    // ledger month switcher
+    $('#btn-ledger-prev').addEventListener('click', function () { stepMonth('ledgerMonth', -1); });
+    $('#btn-ledger-next').addEventListener('click', function () { stepMonth('ledgerMonth', 1); });
+    $('#ledger-month-select').addEventListener('change', function (evt) {
+      state.ledgerMonth = evt.target.value;
+      renderLedger();
+    });
+
+    // stats month switcher and side picker
+    $('#btn-stats-prev').addEventListener('click', function () { stepMonth('statsMonth', -1); });
+    $('#btn-stats-next').addEventListener('click', function () { stepMonth('statsMonth', 1); });
+    $('#stats-month-select').addEventListener('change', function (evt) {
+      state.statsMonth = evt.target.value;
+      renderStats();
+    });
+    $$('.split-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        state.statsSide = tab.getAttribute('data-split');
+        renderStats();
+      });
+    });
 
     // Register the service worker so the app opens without internet.
     // Needs https (or localhost); silently skipped on file:// .

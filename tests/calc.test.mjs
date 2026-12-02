@@ -428,3 +428,83 @@ test('entries without a quantity do not break totals', () => {
   assert.equal(rep.pnl.revenue.huskSell, R2(500));
   assert.ok(!/NaN/.test(calc.monthlyReportCsv(rep)));
 });
+
+/* ------------------------------------------------------------------
+ * Monthly ledger and stats helpers
+ * ------------------------------------------------------------------ */
+
+test('dateParts gives the weekday from the calendar', () => {
+  assert.equal(calc.dateParts('2026-12-02').dowShort, 'Wed');
+  assert.equal(calc.dateParts('2026-12-02').day, 2);
+  assert.equal(calc.dateParts('2026-11-30').dowShort, 'Mon');
+  assert.equal(calc.dateParts('2026-11-01').dowShort, 'Sun');
+  assert.equal(calc.dateParts('2026-11-01').monthKey, '2026-11');
+});
+
+test('monthKeysUpTo always includes this month and every month with data', () => {
+  const entries = [{ date: '2026-09-15' }, { date: '2026-12-02' }];
+  const keys = calc.monthKeysUpTo(entries, '2026-12-02');
+  assert.deepEqual(keys, ['2026-12', '2026-11', '2026-10', '2026-09']);
+});
+
+test('monthKeysUpTo still offers this month when there is no data', () => {
+  assert.deepEqual(calc.monthKeysUpTo([], '2026-12-02'), ['2026-12']);
+});
+
+test('a future-dated record cannot stretch the month list', () => {
+  const keys = calc.monthKeysUpTo([{ date: '2027-03-01' }], '2026-12-02');
+  assert.equal(keys[0], '2026-12');
+  assert.equal(keys.indexOf('2027-03'), -1);
+});
+
+test('monthLedger groups one block per day, newest day first', () => {
+  const entries = [
+    { id: 'a', date: '2026-11-05', type: 'sale', paise: 100000, createdAt: 1 },
+    { id: 'b', date: '2026-11-30', type: 'sale', paise: 175000, createdAt: 2 },
+    { id: 'c', date: '2026-11-30', type: 'expense', paise: 50000, createdAt: 3 },
+    { id: 'd', date: '2026-10-31', type: 'sale', paise: 999900, createdAt: 4 }
+  ];
+  const ledger = calc.monthLedger(entries, '2026-11');
+
+  assert.equal(ledger.days.length, 2, 'two days in November');
+  assert.equal(ledger.days[0].date, '2026-11-30');
+  assert.equal(ledger.days[0].entries.length, 2);
+  assert.equal(ledger.days[0].pnl.net, R(1250));
+  assert.equal(ledger.days[1].pnl.net, R(1000));
+
+  // October's record is excluded from this month's ledger
+  assert.equal(ledger.entries.length, 3);
+  assert.equal(ledger.pnl.net, R(2250));
+});
+
+test('an empty month is reported empty, not as a crash', () => {
+  const ledger = calc.monthLedger([], '2026-12');
+  assert.equal(ledger.isEmpty, true);
+  assert.deepEqual(ledger.days, []);
+  assert.equal(ledger.pnl.net, 0);
+});
+
+test('categorySplit ranks costs and adds up to 100%', () => {
+  const entries = [
+    { date: '2026-12-02', type: 'expense', paise: 60000, expenseType: 'Electricity' },
+    { date: '2026-12-02', type: 'expense', paise: 30000, expenseType: 'Diesel' },
+    { date: '2026-12-02', type: 'husk-buy', paise: 10000 },
+    { date: '2026-12-02', type: 'sale', paise: 500000 }
+  ];
+  const split = calc.categorySplit(entries, 'costs');
+
+  assert.equal(split.total, 100000);
+  assert.deepEqual(split.rows.map((r) => r.label),
+    ['Electricity', 'Diesel', 'Husk bought']);
+  assert.equal(split.rows[0].pct, 60);
+  assert.equal(split.rows[2].pct, 10);
+  const sum = split.rows.reduce((a, r) => a + r.pct, 0);
+  assert.equal(Math.round(sum), 100);
+});
+
+test('categorySplit drops empty buckets so the ring has no phantom slices', () => {
+  const entries = [{ date: '2026-12-02', type: 'sale', paise: 100000 }];
+  assert.deepEqual(calc.categorySplit(entries, 'costs').rows, []);
+  assert.equal(calc.categorySplit(entries, 'revenue').rows.length, 1);
+  assert.equal(calc.categorySplit([], 'revenue').total, 0);
+});
