@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 
@@ -97,51 +97,56 @@
     </button>
     <button type="button" class="screen-tab" role="tab" data-screen="statement" aria-selected="false">
       <span class="screen-tab-icon" aria-hidden="true">&#128196;</span>
-      <span class="screen-tab-label">Month sheet</span>
+      <span class="screen-tab-label">Sheet</span>
+    </button>
+    <button type="button" class="screen-tab" role="tab" data-screen="export" aria-selected="false">
+      <span class="screen-tab-icon" aria-hidden="true">&#128228;</span>
+      <span class="screen-tab-label">Share</span>
     </button>
   </nav>
 
-  <!-- ================= SCREEN 1: MONTHLY LEDGER ================= -->
-  <section class="screen is-active" data-screen="ledger" aria-labelledby="ledger-heading">
-    <h2 class="sr-only" id="ledger-heading">Records by month</h2>
+  <!-- ================= SCREEN 1: RECORDS ================= -->
+  <section class="screen is-active" data-screen="ledger" aria-labelledby="entries-heading">
+    <h2 class="sr-only" id="entries-heading">All records</h2>
 
-    <section class="card ledger-card" aria-labelledby="entries-heading">
-      <!-- month switcher -->
-      <div class="month-nav">
-        <button type="button" class="icon-btn icon-btn--dark" id="btn-ledger-prev"
-                aria-label="Previous month">&#8249;</button>
-        <div class="month-nav-label">
-          <h2 id="entries-heading" class="ledger-month">Month</h2>
-          <select id="ledger-month-select" class="month-select" aria-label="Choose month"></select>
+    <!-- how much is here, and how to narrow it -->
+    <section class="card ledger-card">
+      <div class="ledger-top">
+        <div>
+          <p class="ledger-count" id="ledger-count">&nbsp;</p>
+          <p class="ledger-sub" id="ledger-sub">&nbsp;</p>
         </div>
-        <button type="button" class="icon-btn icon-btn--dark" id="btn-ledger-next"
-                aria-label="Next month">&#8250;</button>
+        <div class="ledger-sum" id="ledger-sum">&nbsp;</div>
       </div>
 
-      <!-- month totals, like the reference: in / out / net -->
-      <dl class="ledger-totals">
-        <div class="ledger-total ledger-total--in">
-          <dt>Income</dt>
-          <dd id="ledger-income">&mdash;</dd>
-        </div>
-        <div class="ledger-total ledger-total--out">
-          <dt>Exp.</dt>
-          <dd id="ledger-costs">&mdash;</dd>
-        </div>
-        <div class="ledger-total ledger-total--net">
-          <dt>Total</dt>
-          <dd id="ledger-net">&mdash;</dd>
-        </div>
-      </dl>
+      <div class="search-wrap">
+        <span class="search-icon" aria-hidden="true">&#128269;</span>
+        <input type="search" id="search-input" class="search-input"
+               placeholder="Search a note, a name or an amount"
+               autocomplete="off" aria-label="Search records">
+        <button type="button" class="search-clear" id="search-clear" hidden
+                aria-label="Clear search">&times;</button>
+      </div>
+
+      <div class="filter-row" id="filter-row">
+        <button type="button" class="filter-chip is-active" data-filter="all">All</button>
+        <button type="button" class="filter-chip" data-filter="in">Money in</button>
+        <button type="button" class="filter-chip" data-filter="out">Money out</button>
+        <button type="button" class="filter-chip" data-filter="expense">Expenses</button>
+      </div>
 
       <p class="card-hint" id="entries-hint">
-        Every record in this month, grouped by day. Tap one to edit or delete it.
+        Every record, newest first, grouped by month. Tap one to edit or delete it.
       </p>
-
-      <div id="entry-months"><!-- day groups built by app.js --></div>
     </section>
 
-    <!-- P&L for the chosen range sits under the ledger -->
+    <div id="entry-months"><!-- month groups built by app.js --></div>
+
+    <button type="button" class="btn btn-ghost btn-block btn-load-more" id="btn-load-more" hidden>
+      Show older records
+    </button>
+
+    <!-- P&L for the chosen range -->
     <section class="card" aria-labelledby="report-heading">
       <div class="card-head">
         <h2 id="report-heading">Profit &amp; Loss</h2>
@@ -232,6 +237,61 @@
 
       <h3 class="sub-heading" id="best-heading">Best and quietest days</h3>
       <ul class="best-days" id="best-days"></ul>
+    </section>
+  </section>
+
+  <!-- ================= SCREEN 4: SHARE / PDF ================= -->
+  <section class="screen" data-screen="export" aria-labelledby="export-heading" hidden>
+    <h2 class="sr-only" id="export-heading">Share a report</h2>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Share a PDF report</h2>
+      </div>
+      <p class="card-hint">
+        Pick any dates, check the preview, then share the PDF on WhatsApp or
+        save it. Nothing is uploaded - the file is built on this phone.
+      </p>
+
+      <!-- quick presets -->
+      <div class="filter-row export-presets" id="export-presets">
+        <button type="button" class="filter-chip" data-export-range="thisMonth">This month</button>
+        <button type="button" class="filter-chip" data-export-range="lastMonth">Last month</button>
+        <button type="button" class="filter-chip" data-export-range="last7">Last 7 days</button>
+        <button type="button" class="filter-chip" data-export-range="last30">Last 30 days</button>
+        <button type="button" class="filter-chip" data-export-range="all">Everything</button>
+      </div>
+
+      <!-- fully custom dates -->
+      <div class="export-dates">
+        <label class="field field-tight">
+          <span class="field-label">From</span>
+          <input type="date" id="export-from">
+        </label>
+        <label class="field field-tight">
+          <span class="field-label">To</span>
+          <input type="date" id="export-to">
+        </label>
+      </div>
+      <p class="field-error" id="export-error" role="alert"></p>
+
+      <!-- live preview of exactly what the PDF will say -->
+      <div class="export-preview" id="export-preview"></div>
+
+      <button type="button" class="btn btn-primary btn-block btn-add" id="btn-share-pdf">
+        <span class="btn-add-icon" aria-hidden="true">&#128228;</span> Share PDF
+      </button>
+      <p class="settings-fineprint" id="export-note"></p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Spreadsheet</h2>
+      </div>
+      <p class="card-hint">A CSV opens in Excel or Google Sheets, for the accountant.</p>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-export-range-csv">
+        Download CSV for the same dates
+      </button>
     </section>
   </section>
 
@@ -427,6 +487,13 @@
 
       <hr class="rule">
 
+      <button type="button" class="btn btn-ghost btn-block" id="btn-refresh-app">
+        Check for a new version
+      </button>
+      <p class="settings-fineprint" id="app-version">Version &mdash;</p>
+
+      <hr class="rule">
+
       <button type="button" class="btn btn-danger btn-block" id="btn-wipe">Delete all records</button>
       <p class="settings-fineprint">
         This cannot be undone. Download a backup first.
@@ -438,7 +505,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js"></script>
-<script src="app.js"></script>
+<script src="calc.js?v=7"></script>
+<script src="pdf.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
