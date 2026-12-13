@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v8 - 2026-12-02';
+var APP_BUILD = 'v9 - 2026-12-02';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -45,6 +45,9 @@ var APP_BUILD = 'v8 - 2026-12-02';
     openDay: null,          // 'YYYY-MM-DD' shown in the day detail sheet
     dayShift: 0,            // index offset when stepping through a month
     dayList: [],            // the dates being stepped through
+    linesMonth: null,       // 'YYYY-MM' shown on the Lines screen
+    linesView: 'compare',   // 'compare' | 'share'
+    linePick: 'rice',       // which line report to share
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     draftCustomName: '',
@@ -1260,6 +1263,7 @@ var APP_BUILD = 'v8 - 2026-12-02';
     renderReport();
     renderLedger();
     renderStats();
+    renderLines();
     // the share screen keeps its own dates; seed them from this month once
     if (!state.exportFrom) {
       // default to this month up to today, which is what people share
@@ -2098,6 +2102,16 @@ var APP_BUILD = 'v8 - 2026-12-02';
     $('#btn-day-next').disabled = state.dayShift >= state.dayList.length - 1;
   }
 
+  function stepLinesMonth(delta) {
+    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
+    var i = keys.indexOf(state.linesMonth);
+    if (i === -1) i = 0;
+    var next = keys[i - delta];
+    if (!next) return;
+    state.linesMonth = next;
+    renderLines();
+  }
+
   function stepDay(delta) {
     var next = state.dayShift + delta;
     if (next < 0 || next >= state.dayList.length) return;
@@ -2126,6 +2140,313 @@ var APP_BUILD = 'v8 - 2026-12-02';
   /** Open a statement day row as the same sheet. */
   function openStatementDay(date) {
     openDay(date, C.monthKeyOf(date));
+  }
+
+  /* ================================================================ *
+   * Business lines - a P&L per line, reconciled to the total
+   * ================================================================ */
+
+  function linesRange() {
+    var key = state.linesMonth || C.monthKeyOf(C.todayIso());
+    var b = C.monthKeyBounds(key);
+    return { key: key, from: b.from, to: b.to };
+  }
+
+  function renderLines() {
+    var keys = C.monthKeysUpTo(state.entries, C.todayIso());
+    if (!state.linesMonth || keys.indexOf(state.linesMonth) === -1) {
+      state.linesMonth = keys[0];
+    }
+    var range = linesRange();
+    var data = C.lineReports(state.entries, range.from, range.to);
+
+    $('#lines-month').textContent = C.monthLabelLong(range.key);
+    fillMonthSelect('#lines-month-select', keys, range.key);
+    $('#btn-lines-next').disabled = range.key >= keys[0];
+    $('#btn-lines-prev').disabled = range.key <= keys[keys.length - 1];
+
+    Array.prototype.forEach.call(document.querySelectorAll('#lines-tabs .split-tab'), function (t) {
+      var on = t.getAttribute('data-lines-view') === state.linesView;
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    var host = $('#lines-view');
+    host.textContent = '';
+    if (state.linesView === 'share') renderLineShares(host, data);
+    else renderLineCompare(host, data);
+
+    renderReconciliation(data);
+    renderLinePreview(data);
+  }
+
+  /** Revenue per line as a simple stacked bar - readable at a glance. */
+  function renderLineCompare(host, data) {
+    var peak = Math.max.apply(null, data.lines.map(function (l) {
+      return Math.max(l.moneyIn, Math.abs(l.net));
+    }).concat([1]));
+
+    data.lines.forEach(function (line) {
+      var card = el('article', 'line-card' + (line.isEmpty ? ' is-empty' : ''));
+
+      var head = el('div', 'line-head');
+      var icon = el('span', 'line-icon', line.icon);
+      icon.setAttribute('aria-hidden', 'true');
+      head.appendChild(icon);
+
+      var titles = el('div', 'line-titles');
+      titles.appendChild(el('span', 'line-name', line.name));
+      titles.appendChild(el('span', 'line-sub', line.subtitle));
+      head.appendChild(titles);
+
+      var netNode = el('span', 'line-net' + (line.net < 0 ? ' is-loss' : ''),
+        formatMoney(line.net, { showPlus: true }));
+      head.appendChild(netNode);
+      card.appendChild(head);
+
+      if (line.isEmpty) {
+        card.appendChild(el('p', 'line-empty', 'No ' + line.name.toLowerCase() +
+          ' records this month.'));
+        host.appendChild(card);
+        return;
+      }
+
+      // the plain reading of a P&L: money in, money out, what is left
+      var rows = el('dl', 'line-rows');
+      [
+        ['Money in', line.moneyIn, 'is-in'],
+        ['Money out', line.moneyOut, 'is-out'],
+        ['Kept', line.net, line.net < 0 ? 'is-out' : 'is-in']
+      ].forEach(function (r) {
+        var wrap = el('div', 'line-row ' + r[2]);
+        wrap.appendChild(el('dt', null, r[0]));
+        wrap.appendChild(el('dd', null, formatMoney(r[1])));
+        rows.appendChild(wrap);
+      });
+      card.appendChild(rows);
+
+      // bars, so the comparison is visual as well as numeric
+      var bars = el('div', 'line-bars');
+      [
+        ['in', line.moneyIn],
+        ['out', line.moneyOut]
+      ].forEach(function (b) {
+        var track = el('div', 'line-bar-track');
+        var fill = el('div', 'line-bar-fill is-' + b[0]);
+        fill.style.width = Math.max(1, Math.round((b[1] / peak) * 100)) + '%';
+        track.appendChild(fill);
+        bars.appendChild(track);
+      });
+      card.appendChild(bars);
+
+      // the one number a mill asks about a line
+      var facts = el('p', 'line-facts');
+      var bits = [];
+      if (line.margin !== null) bits.push('Margin ' + line.margin.toFixed(1) + '%');
+      if (line.quantity.huskSellQty) {
+        bits.push(C.formatQuantity(line.quantity.huskSellQty) + ' kg husk sold');
+      }
+      if (line.quantity.huskBuyQty) {
+        bits.push(C.formatQuantity(line.quantity.huskBuyQty) + ' kg husk bought');
+      }
+      if (line.quantity.oilcakeSellQty) {
+        bits.push(C.formatQuantity(line.quantity.oilcakeSellQty) + ' kg oil cake sold');
+      }
+      if (line.ratePerKg !== null) {
+        bits.push('about ' + C.formatRate(line.ratePerKg) + '/kg');
+      }
+      bits.push(line.dayCount + (line.dayCount === 1 ? ' day' : ' days'));
+      facts.textContent = bits.join(' \u00B7 ');
+      card.appendChild(facts);
+
+      if (line.takesNoInput) {
+        card.appendChild(el('p', 'line-note', 'Money out: ' + line.takesNoInput + '.'));
+      }
+
+      var openIt = el('button', 'btn btn-ghost btn-small btn-block', 'See the days');
+      openIt.type = 'button';
+      openIt.addEventListener('click', function () {
+        // jump to that line's detail by opening the Share screen for it
+        state.linePick = line.key;
+        renderLines();
+        var target = $('#line-preview');
+        if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth' });
+      });
+      card.appendChild(openIt);
+
+      host.appendChild(card);
+    });
+  }
+
+  /** Who is carrying the profit - a share of the total, as bars. */
+  function renderLineShares(host, data) {
+    var totalNet = data.total.net;
+
+    if (totalNet === 0) {
+      host.appendChild(el('p', 'empty-note',
+        'The three lines cancel out this month, so there is no share to show.'));
+      return;
+    }
+
+    var list = el('ul', 'share-list');
+    data.lines.forEach(function (line) {
+      var pct = totalNet !== 0 ? (line.net / totalNet) * 100 : 0;
+      var li = el('li', 'share-row');
+
+      var top = el('div', 'share-top');
+      top.appendChild(el('span', 'share-name', line.icon + ' ' + line.name));
+      top.appendChild(el('span', 'share-pct' + (pct < 0 ? ' is-loss' : ''),
+        (pct >= 0 ? '' : '\u2212') + Math.abs(pct).toFixed(1) + '%'));
+      li.appendChild(top);
+
+      var track = el('div', 'share-track');
+      var fill = el('div', 'share-fill' + (line.net < 0 ? ' is-loss' : ''));
+      fill.style.width = Math.max(1, Math.min(100, Math.abs(pct))) + '%';
+      track.appendChild(fill);
+      li.appendChild(track);
+
+      li.appendChild(el('span', 'share-amount',
+        formatMoney(line.net, { showPlus: true }) + ' of ' +
+        formatMoney(totalNet, { showPlus: true })));
+      list.appendChild(li);
+    });
+    host.appendChild(list);
+
+    host.appendChild(el('p', 'share-note',
+      'Share of the ' + formatMoney(totalNet, { showPlus: true }) +
+      ' the three lines made between them - before shared expenses.'));
+  }
+
+  /**
+   * The reconciliation. This is the part that makes a per-line report
+   * trustworthy: it shows the lines adding up to the same net figure the rest
+   * of the app reports.
+   */
+  function renderReconciliation(data) {
+    var host = $('#recon-body');
+    host.textContent = '';
+
+    var pill = $('#recon-pill');
+    pill.textContent = data.balanced ? 'adds up' : 'does not add up';
+    pill.className = 'pill' + (data.balanced ? '' : ' is-warning');
+
+    var table = el('table', 'recon-table');
+    var thead = el('thead');
+    var hr = el('tr');
+    ['', 'Money in', 'Money out', 'Kept'].forEach(function (label, i) {
+      var th = el('th', i === 0 ? 'recon-label' : 'num', label);
+      th.scope = 'col';
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    var tbody = el('tbody');
+    data.lines.forEach(function (line) {
+      var tr = el('tr');
+      var name = el('th', 'recon-label');
+      name.scope = 'row';
+      name.appendChild(el('span', 'recon-icon', line.icon));
+      name.appendChild(document.createTextNode(' ' + line.name));
+      tr.appendChild(name);
+      tr.appendChild(el('td', 'num', formatMoney(line.moneyIn)));
+      tr.appendChild(el('td', 'num', formatMoney(line.moneyOut)));
+      tr.appendChild(el('td', 'num' + (line.net < 0 ? ' is-loss' : ''),
+        formatMoney(line.net, { showPlus: true })));
+      tbody.appendChild(tr);
+    });
+
+    // expenses are shared - no single line owns them
+    var expTr = el('tr', 'is-shared');
+    var expName = el('th', 'recon-label');
+    expName.scope = 'row';
+    expName.appendChild(el('span', 'recon-icon', '\uD83E\uDDFE'));
+    expName.appendChild(document.createTextNode(' Expenses'));
+    expName.appendChild(el('span', 'recon-tag', 'shared'));
+    expTr.appendChild(expName);
+    expTr.appendChild(el('td', 'num', '\u2014'));
+    expTr.appendChild(el('td', 'num', formatMoney(data.expenses)));
+    expTr.appendChild(el('td', 'num is-loss', '\u2212 ' + formatMoney(data.expenses)));
+    tbody.appendChild(expTr);
+
+    table.appendChild(tbody);
+
+    var tfoot = el('tfoot');
+    var tr = el('tr', 'row-total');
+    tr.appendChild(el('th', 'recon-label', 'Net for the month'));
+    tr.appendChild(el('td', 'num', formatMoney(data.overall.revenue.total)));
+    tr.appendChild(el('td', 'num', formatMoney(data.overall.costs.total)));
+    tr.appendChild(el('td', 'num' + (data.overall.net < 0 ? ' is-loss' : ''),
+      formatMoney(data.overall.net, { showPlus: true })));
+    tfoot.appendChild(tr);
+    table.appendChild(tfoot);
+
+    host.appendChild(table);
+    host.appendChild(el('p', 'recon-note',
+      'The three lines kept ' + formatMoney(data.total.net, { showPlus: true }) +
+      '. Take away the shared expenses of ' + formatMoney(data.expenses) +
+      ' and you get ' + formatMoney(data.overall.net, { showPlus: true }) +
+      ' - the same net the Records and Sheet tabs show.'));
+
+    if (!data.balanced) {
+      host.appendChild(el('p', 'field-error',
+        'These figures do not reconcile. Please send a backup file so this can be checked.'));
+    }
+  }
+
+  /** Preview of whichever line report is selected for sharing. */
+  function renderLinePreview(data) {
+    var host = $('#line-preview');
+    if (!host) return;
+    host.textContent = '';
+
+    $$('#line-pick .filter-chip').forEach(function (chip) {
+      chip.classList.toggle('is-active',
+        chip.getAttribute('data-line') === state.linePick);
+    });
+
+    var head = el('div', 'export-preview-head');
+    if (state.linePick === 'all') {
+      head.appendChild(el('span', 'export-preview-label',
+        'All three lines \u00B7 ' + C.monthLabelLong(state.linesMonth)));
+      head.appendChild(el('span', 'export-preview-days', 'one PDF each'));
+      host.appendChild(head);
+      data.lines.forEach(function (line) {
+        var row = el('div', 'preview-line');
+        row.appendChild(el('span', 'preview-line-name', line.icon + ' ' + line.name));
+        row.appendChild(el('span', 'preview-line-net' + (line.net < 0 ? ' is-loss' : ''),
+          formatMoney(line.net, { showPlus: true })));
+        host.appendChild(row);
+      });
+      return;
+    }
+
+    var line = data.lines.filter(function (l) { return l.key === state.linePick; })[0];
+    head.appendChild(el('span', 'export-preview-label', line.name + ' \u00B7 ' + data.label));
+    head.appendChild(el('span', 'export-preview-days',
+      line.dayCount + (line.dayCount === 1 ? ' day' : ' days')));
+    host.appendChild(head);
+
+    if (line.isEmpty) {
+      host.appendChild(el('p', 'empty-note', 'Nothing recorded for ' + line.name +
+        ' this month.'));
+      $('#btn-line-pdf').disabled = true;
+      return;
+    }
+    $('#btn-line-pdf').disabled = false;
+
+    var grid = el('dl', 'export-figures');
+    [
+      ['Money in', formatMoney(line.moneyIn), 'is-in'],
+      ['Money out', formatMoney(line.moneyOut), 'is-out'],
+      ['Kept', formatMoney(line.net, { showPlus: true }), line.net < 0 ? 'is-out' : 'is-in']
+    ].forEach(function (r) {
+      var wrap = el('div', 'export-figure ' + r[2]);
+      wrap.appendChild(el('dt', null, r[0]));
+      wrap.appendChild(el('dd', null, r[1]));
+      grid.appendChild(wrap);
+    });
+    host.appendChild(grid);
   }
 
   /* ================================================================ *
@@ -2283,6 +2604,30 @@ var APP_BUILD = 'v8 - 2026-12-02';
 
   function root0() { return typeof globalThis !== 'undefined' ? globalThis : window; }
 
+  /**
+   * Hand a file to the phone's share sheet, or download it where that is not
+   * supported. Returns a promise; a user cancelling the sheet is not an error.
+   */
+  async function shareOrDownload(blob, filename, title) {
+    var file = null;
+    try {
+      file = new File([blob], filename, { type: blob.type });
+    } catch (e) { file = null; }
+
+    var nav = navigator;
+    var canShareFiles = !!(file && nav.canShare && nav.canShare({ files: [file] }));
+
+    if (canShareFiles && typeof nav.share === 'function') {
+      await nav.share({ files: [file], title: title });
+      toast('Shared');
+      return 'shared';
+    }
+
+    downloadBlob(filename, blob);
+    toast('Saved to downloads');
+    return 'downloaded';
+  }
+
   function pdfFilename(range) {
     var tag = range.from === range.to
       ? range.from
@@ -2361,6 +2706,137 @@ var APP_BUILD = 'v8 - 2026-12-02';
     setTimeout(function () { URL.revokeObjectURL(url); }, 2500);
   }
 
+  /**
+   * Build the PDF for one business line (or all three). Reuses the same
+   * writer as every other report, so the alignment guarantees hold here too.
+   */
+  function buildLinePdf(lineKey) {
+    var range = linesRange();
+    var data = C.lineReports(state.entries, range.from, range.to);
+    var mill = 'Madhina Rice Mill';
+
+    function toPdfDays(line) {
+      return line.days.map(function (r, i) {
+        var copy = {};
+        Object.keys(r).forEach(function (k) { copy[k] = r[k]; });
+        copy.zebra = i % 2 === 1;
+        return copy;
+      });
+    }
+
+    if (lineKey === 'all') {
+      // a comparison sheet: each line as a summary block, then the total
+      var rows = data.lines.map(function (line) {
+        return {
+          date: line.key,
+          dateLabel: line.name,
+          dateShort: line.name,
+          sale: line.moneyIn,
+          huskSell: line.moneyOut,
+          oilcakeSell: 0,
+          huskBuy: 0,
+          expense: 0,
+          net: line.net,
+          zebra: false
+        };
+      });
+
+      var revenue = { sale: data.total.moneyIn, huskSell: 0, oilcakeSell: 0,
+                      total: data.total.moneyIn };
+      var costs = { huskBuy: data.total.moneyOut, expense: data.expenses,
+                    total: data.total.moneyOut + data.expenses };
+
+      return {
+        bytes: root0().RiceMillPdf.buildReport({
+          millName: mill,
+          title: 'Profit by line - Rice, Husk and Oil cake',
+          period: { label: data.label, from: range.from, to: range.to },
+          days: rows,
+          dayCount: data.lines.reduce(function (a, l) { return a + l.dayCount; }, 0),
+          pnl: { revenue: revenue, costs: costs,
+                 net: revenue.total - costs.total, margin: null },
+          totals: { huskSellQty: 0, huskBuyQty: 0, oilcakeSellQty: 0 },
+          breakdown: {
+            revenue: data.lines.map(function (l) {
+              return { label: l.name + ' kept', paise: l.net };
+            }),
+            costs: Object.keys(data.expensesByType).map(function (k) {
+              return { label: k, paise: data.expensesByType[k] };
+            })
+          },
+          generatedAt: prettyDate(C.todayIso())
+        }),
+        label: data.label
+      };
+    }
+
+    var line = data.lines.filter(function (l) { return l.key === lineKey; })[0];
+
+    var lineRevenue = { sale: 0, huskSell: 0, oilcakeSell: 0, total: line.moneyIn };
+    if (line.key === 'rice') lineRevenue.sale = line.moneyIn;
+    else if (line.key === 'husk') lineRevenue.huskSell = line.moneyIn;
+    else lineRevenue.oilcakeSell = line.moneyIn;
+
+    var lineCosts = { huskBuy: line.moneyOut, expense: 0, total: line.moneyOut };
+
+    return {
+      bytes: root0().RiceMillPdf.buildReport({
+        millName: mill,
+        title: line.name + ' - profit and loss',
+        period: { label: line.label, from: range.from, to: range.to },
+        days: toPdfDays(line),
+        dayCount: line.dayCount,
+        pnl: {
+          revenue: lineRevenue,
+          costs: lineCosts,
+          net: line.net,
+          margin: line.margin
+        },
+        totals: line.quantity,
+        breakdown: {
+          revenue: [{ label: line.name + ' sold', paise: line.moneyIn }],
+          costs: line.moneyOut > 0
+            ? [{ label: 'Husk bought', paise: line.moneyOut }]
+            : []
+        },
+        generatedAt: prettyDate(C.todayIso())
+      }),
+      label: line.name + ' - ' + line.label
+    };
+  }
+
+  async function shareLinePdf() {
+    var range = linesRange();
+    var data = C.lineReports(state.entries, range.from, range.to);
+
+    if (data.total.count === 0) {
+      toast('Nothing recorded in ' + data.label, true);
+      return;
+    }
+
+    var button = $('#btn-line-pdf');
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Preparing...';
+
+    try {
+      var built = buildLinePdf(state.linePick);
+      var name = 'Madhina-Rice-Mill_' +
+        (state.linePick === 'all' ? 'by-line' : state.linePick) + '_' +
+        range.key + '.pdf';
+      await shareOrDownload(new Blob([built.bytes], { type: 'application/pdf' }),
+        name, 'Madhina Rice Mill - ' + built.label);
+    } catch (err) {
+      if (!err || (err.name !== 'AbortError' && err.name !== 'NotAllowedError')) {
+        toast('Could not build the PDF', true);
+        if (typeof console !== 'undefined') console.error(err);
+      }
+    } finally {
+      button.disabled = false;
+      button.innerHTML = label;
+    }
+  }
+
   /** CSV for whatever dates are on the Share screen. */
   function exportRangeCsv() {
     var range = exportRange();
@@ -2413,7 +2889,7 @@ var APP_BUILD = 'v8 - 2026-12-02';
    * ================================================================ */
 
   function showScreen(name) {
-    if (['ledger', 'stats', 'statement', 'export'].indexOf(name) === -1) return;
+    if (['ledger', 'stats', 'statement', 'lines', 'export'].indexOf(name) === -1) return;
     state.screen = name;
 
     $$('.screen').forEach(function (node) {
@@ -2431,6 +2907,7 @@ var APP_BUILD = 'v8 - 2026-12-02';
     if (name === 'stats') renderStats();
     if (name === 'statement') renderStatement();
     if (name === 'ledger') renderLedger();
+    if (name === 'lines') renderLines();
     if (name === 'export') renderExport();
 
     // a fresh screen should start at the top, not mid-scroll. Guarded: some
@@ -2516,7 +2993,9 @@ var APP_BUILD = 'v8 - 2026-12-02';
         buildPdfFor: buildPdfFor,
         exportRange: exportRange,
         sharePdf: sharePdf,
-        filterEntries: filterEntries
+        filterEntries: filterEntries,
+        buildLinePdf: buildLinePdf,
+        linesRange: linesRange
       };
     }
 
@@ -2673,6 +3152,31 @@ var APP_BUILD = 'v8 - 2026-12-02';
       state.exportPreset = null;
       renderExport();
     });
+    // business lines
+    $('#btn-lines-prev').addEventListener('click', function () {
+      stepLinesMonth(-1);
+    });
+    $('#btn-lines-next').addEventListener('click', function () {
+      stepLinesMonth(1);
+    });
+    $('#lines-month-select').addEventListener('change', function (evt) {
+      state.linesMonth = evt.target.value;
+      renderLines();
+    });
+    $$('#lines-tabs .split-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        state.linesView = tab.getAttribute('data-lines-view');
+        renderLines();
+      });
+    });
+    $$('#line-pick .filter-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        state.linePick = chip.getAttribute('data-line');
+        renderLines();
+      });
+    });
+    $('#btn-line-pdf').addEventListener('click', shareLinePdf);
+
     // day detail sheet
     $$('#day-modal [data-close]').forEach(function (n) {
       n.addEventListener('click', function () { closeSheet('#day-modal'); });

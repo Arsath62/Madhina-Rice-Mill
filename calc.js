@@ -699,6 +699,157 @@
     return reportDateLabel(from) + ' to ' + reportDateLabel(to);
   }
 
+  /* ---------------- the three business lines ---------------- */
+
+  /**
+   * The mill earns in three separate businesses, and a single net figure hides
+   * which of them is working. Each line is defined by which record types feed
+   * it, so a row can never be counted twice or dropped:
+   *
+   *   Rice  : sale (money in)                    - husk-buy (money out)
+   *   Husk  : husk-sell (money in)               - nothing
+   *   Cake  : oilcake-sell (money in)            - nothing
+   *
+   * Husk bought sits with rice on purpose: husk is a by-product of the same
+   * paddy, so buying husk to resell is a cost of the rice business, and the
+   * three lines then add up exactly to the overall P&L.
+   */
+  var LINES = [
+    {
+      key: 'rice',
+      name: 'Rice',
+      subtitle: 'Paddy milled and sold',
+      icon: '\uD83C\uDF3E',
+      inTypes: ['sale'],
+      outTypes: ['husk-buy'],
+      takesNoInput: null
+    },
+    {
+      key: 'husk',
+      name: 'Husk',
+      subtitle: 'Rice husk sold',
+      icon: '\uD83E\uDD5C',
+      inTypes: ['husk-sell'],
+      outTypes: [],
+      takesNoInput: 'no money is paid out for husk on its own'
+    },
+    {
+      key: 'cake',
+      name: 'Oil cake',
+      subtitle: 'Coconut oil cake sold',
+      icon: '\uD83E\uDD65',
+      inTypes: ['oilcake-sell'],
+      outTypes: [],
+      takesNoInput: 'no money is paid out for oil cake on its own'
+    }
+  ];
+
+  var LINE_BY_KEY = {};
+  LINES.forEach(function (l) { LINE_BY_KEY[l.key] = l; });
+
+  /**
+   * One business line over a date range: money in, money out, net, margin,
+   * quantities moved, and the day-by-day series so a report can chart it.
+   */
+  function lineReport(entries, lineKey, from, to) {
+    var line = LINE_BY_KEY[lineKey];
+    if (!line) return null;
+
+    var inRange = filterByRange(entries, from, to);
+    var mine = [];
+
+    for (var i = 0; i < inRange.length; i++) {
+      var e = inRange[i];
+      if (line.inTypes.indexOf(e.type) !== -1 || line.outTypes.indexOf(e.type) !== -1) {
+        mine.push(e);
+      }
+    }
+
+    var pnl = computePnl(mine);
+
+    var moneyIn = pnl.revenue.total;
+    var moneyOut = pnl.costs.total;
+    var net = moneyIn - moneyOut;
+    var margin = moneyIn > 0 ? (net / moneyIn) * 100 : null;
+
+    // quantities, for the lines that move things
+    var qty = { huskSellQty: 0, huskBuyQty: 0, oilcakeSellQty: 0 };
+    var unitsSold = 0;
+    for (var j = 0; j < mine.length; j++) {
+      var m = mine[j];
+      if (typeof m.qtyKg !== 'number') continue;
+      if (m.type === 'husk-sell') { qty.huskSellQty += m.qtyKg; unitsSold += m.qtyKg; }
+      else if (m.type === 'husk-buy') qty.huskBuyQty += m.qtyKg;
+      else if (m.type === 'oilcake-sell') { qty.oilcakeSellQty += m.qtyKg; unitsSold += m.qtyKg; }
+    }
+
+    var report = rangeReport(mine, from, to);
+
+    return {
+      key: line.key,
+      name: line.name,
+      subtitle: line.subtitle,
+      icon: line.icon,
+      takesNoInput: line.takesNoInput,
+      from: from,
+      to: to,
+      label: rangeLabel(from, to),
+      moneyIn: moneyIn,
+      moneyOut: moneyOut,
+      net: net,
+      margin: margin,
+      entries: mine,
+      count: mine.length,
+      days: report.rows,
+      dayCount: report.rows.length,
+      isEmpty: mine.length === 0,
+      ratePerKg: unitsSold > 0 ? Math.round(moneyIn / unitsSold) : null,
+      quantity: {
+        huskSellQty: Math.round(qty.huskSellQty * 1000) / 1000,
+        huskBuyQty: Math.round(qty.huskBuyQty * 1000) / 1000,
+        oilcakeSellQty: Math.round(qty.oilcakeSellQty * 1000) / 1000
+      }
+    };
+  }
+
+  /** All three lines at once, plus a reconciliation against the overall P&L. */
+  function lineReports(entries, from, to) {
+    var lines = LINES.map(function (l) { return lineReport(entries, l.key, from, to); });
+
+    var total = {
+      moneyIn: 0,
+      moneyOut: 0,
+      net: 0,
+      count: 0
+    };
+    lines.forEach(function (l) {
+      total.moneyIn += l.moneyIn;
+      total.moneyOut += l.moneyOut;
+      total.net += l.net;
+      total.count += l.count;
+    });
+
+    // Expenses are the one thing no single line owns, so they are shown
+    // separately. If the three lines plus expenses do not equal the overall
+    // P&L, something is being double-counted or dropped, and `balanced` says so.
+    var overall = computePnl(filterByRange(entries, from, to));
+    var counted = filterByRange(entries, from, to).length;
+
+    return {
+      from: from,
+      to: to,
+      label: rangeLabel(from, to),
+      lines: lines,
+      total: total,
+      overall: overall,
+      expenses: overall.costs.expense,
+      expensesByType: overall.costs.byExpenseType,
+      balanced: total.moneyIn === overall.revenue.total &&
+                total.moneyOut + overall.costs.expense === overall.costs.total,
+      accountedEntries: counted
+    };
+  }
+
   /**
    * Money split into named buckets, largest first, for a pie/donut chart.
    * Returns integer paise with `pct` already worked out (0 when empty), so
@@ -888,6 +1039,9 @@
     monthLedger: monthLedger,
     categorySplit: categorySplit,
     rangeReport: rangeReport,
+    LINES: LINES,
+    lineReport: lineReport,
+    lineReports: lineReports,
     sortNewestFirst: sortNewestFirst,
     rangeLabel: rangeLabel,
     reportDateLabel: reportDateLabel,

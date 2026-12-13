@@ -813,7 +813,7 @@ console.log('\n--- Screens ---');
 check('three screens exist and only one is visible', () => {
   const d = freshApp([]).document;
   const tabs = Array.from(d.querySelectorAll('.screen-tab')).map((t) => t.getAttribute('data-screen'));
-  assert.deepEqual(tabs, ['ledger', 'stats', 'statement', 'export']);
+  assert.deepEqual(tabs, ['ledger', 'stats', 'statement', 'lines', 'export']);
 
   const visible = Array.from(d.querySelectorAll('.screen')).filter((n) => !n.hidden);
   assert.equal(visible.length, 1, 'exactly one screen should be visible');
@@ -1168,6 +1168,147 @@ check('the best-day button opens that day', () => {
   assert.equal(d.querySelector('#day-modal').hidden, false);
   assert.equal(d.querySelector('#day-modal-title').textContent,
     C.reportDateLabel(C.addDaysIso(today, -1)), 'should open the 9,000 day');
+});
+
+console.log('\n--- Business lines ---');
+
+check('the Lines screen shows a P&L for each of the three lines', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'husk-sell', 400, today);
+  addTo(w, 'oilcake-sell', 300, today);
+  addTo(w, 'husk-buy', 200, today);
+  addTo(w, 'expense', 420, today, { expenseType: 'Electricity' });
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const cards = Array.from(d.querySelectorAll('.line-card'));
+  assert.equal(cards.length, 3, 'one card per line');
+
+  const names = cards.map((c) => c.querySelector('.line-name').textContent);
+  assert.deepEqual(names, ['Rice', 'Husk', 'Oil cake']);
+
+  // rice carries the sales and the husk purchase
+  const rice = cards[0];
+  const riceText = rice.textContent;
+  assert.ok(/25,000/.test(riceText), riceText);
+  assert.ok(/200\.00/.test(riceText), 'husk bought belongs to rice');
+  assert.ok(/24,800/.test(riceText), 'rice net should be 25,000 - 200');
+});
+
+check('the lines reconcile to the same net the other tabs show', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'husk-sell', 400, today);
+  addTo(w, 'oilcake-sell', 300, today);
+  addTo(w, 'husk-buy', 200, today);
+  addTo(w, 'expense', 420, today, { expenseType: 'Electricity' });
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#recon-pill').textContent, 'adds up');
+
+  // the overall net for today, from the app itself
+  const overall = C.computePnl(
+    JSON.parse(w.localStorage.getItem('madhina-rice-mill:v1')).entries);
+
+  const expected = C.formatPaise(overall.net, { showPlus: true });
+  const recon = d.querySelector('#recon-body').textContent;
+  assert.ok(recon.indexOf(C.formatPaise(overall.net, { showPlus: true })) !== -1 ||
+            recon.indexOf(C.formatPaise(overall.net)) !== -1,
+    'the reconciliation should state the overall net; looked for ' + expected);
+});
+
+check('share of profit adds to 100%', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 9000, today);
+  addTo(w, 'husk-sell', 1000, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  d.querySelector('#lines-tabs .split-tab[data-lines-view="share"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const pcts = Array.from(d.querySelectorAll('.share-pct'))
+    .map((n) => parseFloat(n.textContent.replace('\u2212', '-')));
+  assert.equal(pcts.length, 3);
+  const sum = pcts.reduce((a, p) => a + p, 0);
+  assert.ok(Math.abs(sum - 100) < 0.2, 'shares should total 100%, got ' + sum);
+
+  // rice is 90% of the profit here
+  assert.ok(Math.abs(pcts[0] - 90) < 0.2, 'rice share was ' + pcts[0]);
+});
+
+check('a line with no records says so instead of showing zeroes', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 5000, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const cake = Array.from(d.querySelectorAll('.line-card'))[2];
+  assert.ok(cake.classList.contains('is-empty'));
+  assert.ok(/No oil cake records/.test(cake.textContent), cake.textContent);
+});
+
+check('each line builds its own PDF, and all three build a comparison', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  ['rice', 'husk', 'cake', 'all'].forEach((pick) => {
+    const chip = Array.from(d.querySelectorAll('#line-pick .filter-chip'))
+      .find((c) => c.getAttribute('data-line') === pick);
+    chip.dispatchEvent(new w.Event('click', { bubbles: true }));
+
+    const built = w.RiceMillDebug.buildLinePdf(pick);
+    assert.ok(built.bytes.length > 900, pick + ' produced only ' + built.bytes.length + ' bytes');
+
+    const head = String.fromCharCode.apply(null, Array.from(built.bytes.slice(0, 8)));
+    assert.equal(head, '%PDF-1.4', pick + ' is not a PDF');
+  });
+});
+
+check('the lines month can be stepped', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const lastMonth = C.addDaysIso(C.monthBounds(today).from, -1);
+  addTo(w, 'sale', 1750, lastMonth);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#lines-month').textContent,
+    C.monthLabelLong(C.monthKeyOf(today)));
+
+  d.querySelector('#btn-lines-prev')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('#lines-month').textContent,
+    C.monthLabelLong(C.monthKeyOf(lastMonth)));
+  assert.ok(/1,750/.test(d.querySelector('#lines-view').textContent));
 });
 
 console.log('\n--- Share a PDF ---');
