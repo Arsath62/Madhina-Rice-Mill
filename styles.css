@@ -2328,3 +2328,218 @@ button.day-head:active { background: #eaf1ec; }
 @media (max-width: 420px) {
   .report-figures { grid-template-columns: 1fr 1fr; }
 }
+
+/* ==================================================================
+   Business lines screen
+   ================================================================== */
+
+.line-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin-bottom: 10px;
+  background: var(--card);
+}
+
+.line-card.is-empty { opacity: .72; }
+
+.line-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.line-icon { font-size: 1.375rem; line-height: 1; flex: 0 0 auto; }
+
+.line-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+
+.line-name { font-size: .9375rem; font-weight: 800; color: var(--ink-900); }
+.line-sub { font-size: .6875rem; color: var(--ink-500); }
+
+.line-net {
+  flex: 0 0 auto;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-600);
+  white-space: nowrap;
+}
+
+.line-net.is-loss { color: var(--red-600); }
+
+.line-empty { margin: 4px 0 0; font-size: .8125rem; color: var(--ink-500); }
+
+.line-rows {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 8px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+
+.line-row { display: flex; flex-direction: column; gap: 1px; }
+
+.line-row dt {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.line-row dd {
+  margin: 0;
+  font-size: .8125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+
+.line-row.is-in dd { color: var(--green-600); }
+.line-row.is-out dd { color: var(--red-600); }
+
+.line-bars { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+
+.line-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.line-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width .4s var(--ease);
+}
+
+.line-bar-fill.is-in { background: var(--green-600); }
+.line-bar-fill.is-out { background: var(--red-600); }
+
+.line-facts { margin: 0 0 6px; font-size: .75rem; color: var(--ink-500); }
+.line-note { margin: 0 0 8px; font-size: .6875rem; color: var(--ink-500); font-style: italic; }
+
+/* ---- share of profit ---- */
+
+.share-list { list-style: none; margin: 0; padding: 0; }
+
+.share-row { margin-bottom: 14px; }
+
+.share-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.share-name { font-size: .875rem; font-weight: 700; }
+
+.share-pct {
+  font-size: .9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-600);
+}
+
+.share-pct.is-loss { color: var(--red-600); }
+
+.share-track {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.share-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green-600), var(--green-500, #1f8b57));
+  transition: width .45s var(--ease);
+}
+
+.share-fill.is-loss { background: var(--red-600); }
+
+.share-amount { font-size: .6875rem; color: var(--ink-500); font-variant-numeric: tabular-nums; }
+
+.share-note { margin: 6px 0 0; font-size: .75rem; color: var(--ink-500); }
+
+/* ---- reconciliation ---- */
+
+.recon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .8125rem;
+  margin-bottom: 10px;
+}
+
+.recon-table th,
+.recon-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); }
+
+.recon-table thead th {
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  border-bottom: 1.5px solid var(--line);
+}
+
+.recon-label { text-align: left; font-weight: 700; white-space: nowrap; }
+.recon-icon { font-style: normal; }
+
+.recon-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recon-table .num.is-loss { color: var(--red-600); }
+
+.recon-table tbody tr.is-shared { background: var(--paper); }
+
+.recon-tag {
+  font-size: .5rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--gold-500);
+  background: var(--gold-100);
+  border-radius: 999px;
+  padding: 1px 5px;
+  margin-left: 4px;
+}
+
+.recon-table tfoot .row-total th,
+.recon-table tfoot .row-total td {
+  border-top: 2px solid var(--green-700);
+  border-bottom: 0;
+  font-weight: 800;
+  font-size: .875rem;
+}
+
+.recon-note { margin: 0; font-size: .75rem; color: var(--ink-500); }
+
+.pill.is-warning { background: var(--red-100); color: var(--red-600); }
+
+.preview-line {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 0;
+  font-size: .8125rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.preview-line:last-child { border-bottom: 0; }
+.preview-line-name { font-weight: 600; }
+.preview-line-net { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--green-600); }
+.preview-line-net.is-loss { color: var(--red-600); }
+
+@media (max-width: 400px) {
+  .line-rows { grid-template-columns: 1fr 1fr; }
+  .recon-table { font-size: .75rem; }
+}

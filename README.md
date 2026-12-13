@@ -57,7 +57,7 @@ Net     = Revenue - Costs
 Report periods: Today, Yesterday, This month, Last month, last 7 days, All
 time, or any custom From/To dates.
 
-## Four screens
+## Five screens
 
 Switched with the tabs under the header. Each answers one question.
 
@@ -101,7 +101,41 @@ The monthly statement, and it is **fully operable**, not a static page:
   same day sheet as the Records tab
 - the month picker offers every month that has records, plus this one
 
-### 4. Share - a PDF over any dates
+### 4. Lines - a P&L for each of the three businesses
+
+The mill earns three separate ways, and one net figure hides which is working.
+Each gets its own profit and loss over a chosen month:
+
+| Line | Money in | Money out |
+|---|---|---|
+| **Rice** | paddy milled and sold | husk bought |
+| **Husk** | husk sold | - |
+| **Oil cake** | oil cake sold | - |
+
+Husk bought sits with **Rice** on purpose: husk is a by-product of the same
+paddy, so buying it in is a cost of the rice business. That choice is what makes
+the three lines **add up exactly** to the overall P&L:
+
+```
+Rice       in 46,000.00   out   200.00   kept 45,800.00
+Husk       in    750.00   out     0.00   kept    750.00
+Oil cake   in    300.00   out     0.00   kept    300.00
+-------------------------------------------- kept 46,850.00
+Expenses (shared)         out   670.00        -    670.00
+-------------------------------------------- net  46,180.00
+```
+
+That last figure is the same net the Records and Sheet tabs report. The
+reconciliation is shown on screen with an **"adds up"** badge, and a test asserts
+the identity holds for every date range, including when a line runs at a loss.
+
+- **Compare** view: each line's money in, money out and what it kept, with bars
+- **Share of profit** view: which line is carrying the month, as a percentage
+- quantify: kg moved and the rate achieved per kg, where relevant
+- a line with no records says so, rather than showing misleading zeroes
+- **share a PDF per line**, or a one-page comparison of all three
+
+### 5. Share - a PDF over any dates
 
 Pick **any** date range - presets for this month, last month, 7 or 30 days,
 everything, or from/to dates you choose - then see a live preview of the
@@ -199,7 +233,7 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 `.github/workflows/ci.yml` runs on every push and pull request to `main`:
 
 1. `npm ci` (reproducible install from `package-lock.json`)
-2. the 63 unit tests
+2. the 72 unit tests
 3. the 42 jsdom UI checks
 4. a guard that every shipped file exists and parses (`node --check`,
    `JSON.parse` on the manifest), so a broken file cannot reach `main`
@@ -214,9 +248,9 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `index.html` | Markup and layout skeleton. |
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
-| `tests/calc.test.mjs` | Unit tests for the money engine (45 tests). |
+| `tests/calc.test.mjs` | Unit tests for the money engine and per-line P&L (60 tests). |
 | `tests/pdf.test.mjs` | Tests for the PDF writer: metrics, alignment, pagination (18 tests). |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI (77 checks). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (83 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM

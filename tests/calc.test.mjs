@@ -508,3 +508,126 @@ test('categorySplit drops empty buckets so the ring has no phantom slices', () =
   assert.equal(calc.categorySplit(entries, 'revenue').rows.length, 1);
   assert.equal(calc.categorySplit([], 'revenue').total, 0);
 });
+
+/* ------------------------------------------------------------------
+ * Business lines: three separate P&Ls that must reconcile
+ * ------------------------------------------------------------------ */
+
+const lineEntries = [
+  { date: '2026-12-02', type: 'sale', paise: R(25000) },
+  { date: '2026-12-02', type: 'husk-sell', paise: R(400), qtyKg: 80 },
+  { date: '2026-12-02', type: 'oilcake-sell', paise: R(300), qtyKg: 20 },
+  { date: '2026-12-02', type: 'husk-buy', paise: R(200), qtyKg: 50 },
+  { date: '2026-12-02', type: 'expense', paise: R(420), expenseType: 'Electricity' },
+  { date: '2026-12-01', type: 'sale', paise: R(21000) },
+  { date: '2026-12-01', type: 'expense', paise: R(250), expenseType: 'Mechanic' },
+  { date: '2026-11-30', type: 'sale', paise: R(17500) }
+];
+
+test('each line reports only its own record types', () => {
+  const rice = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
+  assert.equal(rice.moneyIn, R(46000), 'rice sales only');
+  assert.equal(rice.moneyOut, R(200), 'husk bought belongs to rice');
+  assert.equal(rice.net, R(45800));
+
+  const husk = calc.lineReport(lineEntries, 'husk', '2026-12-01', '2026-12-31');
+  assert.equal(husk.moneyIn, R(400));
+  assert.equal(husk.moneyOut, 0);
+  assert.equal(husk.net, R(400));
+
+  const cake = calc.lineReport(lineEntries, 'cake', '2026-12-01', '2026-12-31');
+  assert.equal(cake.moneyIn, R(300));
+  assert.equal(cake.net, R(300));
+});
+
+test('a line never includes another line\'s money', () => {
+  const rice = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
+  const husk = calc.lineReport(lineEntries, 'husk', '2026-12-01', '2026-12-31');
+  const cake = calc.lineReport(lineEntries, 'cake', '2026-12-01', '2026-12-31');
+
+  // no record can appear in two lines
+  const ids = [rice, husk, cake].map(function (l) {
+    return l.entries.map(function (e) { return e.type; }).sort().join(',');
+  });
+  assert.equal(new Set(ids).size, 3);
+  // every in-range record belongs to exactly one line:
+  // rice = 2 sales + husk-buy, husk = 1 delivery, cake = 1 delivery
+  assert.equal(rice.count, 3);
+  assert.equal(husk.count, 1);
+  assert.equal(cake.count, 1);
+  assert.equal(rice.count + husk.count + cake.count, 5,
+    'no record may be counted twice or dropped');
+});
+
+test('the three lines plus expenses equal the overall P&L, exactly', () => {
+  const all = calc.lineReports(lineEntries, '2026-12-01', '2026-12-31');
+
+  assert.equal(all.lines.length, 3);
+  assert.equal(all.balanced, true, 'the report must reconcile');
+
+  // money in across the lines is the whole revenue side
+  assert.equal(all.total.moneyIn, all.overall.revenue.total);
+
+  // lines keep their money, then shared expenses come off
+  assert.equal(all.total.net - all.expenses, all.overall.net);
+
+  assert.equal(all.total.net, R(45800) + R(400) + R(300));
+  assert.equal(all.expenses, R(670));
+  assert.equal(all.overall.net, R(45830));
+});
+
+test('the date range is honoured per line', () => {
+  const dec = calc.lineReports(lineEntries, '2026-12-01', '2026-12-31');
+  assert.equal(dec.lines[0].moneyIn, R(46000), 'the 30 Nov sale is excluded');
+
+  const nov = calc.lineReports(lineEntries, '2026-11-01', '2026-11-30');
+  assert.equal(nov.lines[0].moneyIn, R(17500));
+  assert.equal(nov.balanced, true);
+});
+
+test('a line with no records is empty, not a crash', () => {
+  const only = [{ date: '2026-12-02', type: 'sale', paise: R(1000) }];
+  const report = calc.lineReport(only, 'cake', '2026-12-01', '2026-12-31');
+  assert.equal(report.isEmpty, true);
+  assert.equal(report.moneyIn, 0);
+  assert.equal(report.margin, null);
+  assert.equal(report.ratePerKg, null);
+});
+
+test('an unknown line key returns null rather than guessing', () => {
+  assert.equal(calc.lineReport(lineEntries, 'nonsense', '2026-12-01', '2026-12-31'), null);
+});
+
+test('a line reports the quantity it moved and the rate it got', () => {
+  const husk = calc.lineReport(lineEntries, 'husk', '2026-12-01', '2026-12-31');
+  assert.equal(husk.quantity.huskSellQty, 80);
+  assert.equal(husk.ratePerKg, R(400) / 80, 'rate per kg from money over quantity');
+
+  const rice = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
+  assert.equal(rice.quantity.huskBuyQty, 50);
+});
+
+test('the reconciliation keeps adding up when a line runs at a loss', () => {
+  const entries = [
+    { date: '2026-12-02', type: 'sale', paise: R(100) },
+    { date: '2026-12-02', type: 'husk-buy', paise: R(900) },
+    { date: '2026-12-02', type: 'expense', paise: R(50), expenseType: 'Travel' }
+  ];
+  const all = calc.lineReports(entries, '2026-12-01', '2026-12-31');
+  assert.equal(all.lines[0].net, R(-800));
+  assert.equal(all.balanced, true);
+  assert.equal(all.total.net - all.expenses, all.overall.net);
+});
+
+test('lines always sum to the overall figures for any range', () => {
+  // fuzz the range over the sample data; the identity must never break
+  const from = '2026-11-01';
+  const to = '2026-12-31';
+  for (let day = 1; day <= 30; day++) {
+    const d = '2026-12-' + String(day).padStart(2, '0');
+    const all = calc.lineReports(lineEntries, from, d);
+    assert.equal(all.balanced, true, 'broke on ' + d);
+    assert.equal(all.total.net - all.expenses, all.overall.net,
+      'net identity broke on ' + d);
+  }
+});

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 
@@ -98,6 +98,10 @@
     <button type="button" class="screen-tab" role="tab" data-screen="statement" aria-selected="false">
       <span class="screen-tab-icon" aria-hidden="true">&#128196;</span>
       <span class="screen-tab-label">Sheet</span>
+    </button>
+    <button type="button" class="screen-tab" role="tab" data-screen="lines" aria-selected="false">
+      <span class="screen-tab-icon" aria-hidden="true">&#128200;</span>
+      <span class="screen-tab-label">Lines</span>
     </button>
     <button type="button" class="screen-tab" role="tab" data-screen="export" aria-selected="false">
       <span class="screen-tab-icon" aria-hidden="true">&#128228;</span>
@@ -237,6 +241,69 @@
 
       <h3 class="sub-heading" id="best-heading">Best and quietest days</h3>
       <ul class="best-days" id="best-days"></ul>
+    </section>
+  </section>
+
+  <!-- ================= SCREEN 5: BUSINESS LINES ================= -->
+  <section class="screen" data-screen="lines" aria-labelledby="lines-heading" hidden>
+    <h2 class="sr-only" id="lines-heading">Report by business line</h2>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Report by line</h2>
+      </div>
+      <p class="card-hint">
+        The mill earns in three separate ways. Each one gets its own profit and
+        loss, so you can see which is actually working.
+      </p>
+
+      <div class="month-nav">
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-lines-prev"
+                aria-label="Previous month">&#8249;</button>
+        <div class="month-nav-label">
+          <span id="lines-month" class="ledger-month">&nbsp;</span>
+          <select id="lines-month-select" class="month-select" aria-label="Choose month"></select>
+        </div>
+        <button type="button" class="icon-btn icon-btn--dark" id="btn-lines-next"
+                aria-label="Next month">&#8250;</button>
+      </div>
+
+      <div class="split-tabs" id="lines-tabs" role="tablist" aria-label="View">
+        <button type="button" class="split-tab is-active" role="tab"
+                data-lines-view="compare" aria-selected="true">Compare</button>
+        <button type="button" class="split-tab" role="tab"
+                data-lines-view="share" aria-selected="false">Share of profit</button>
+      </div>
+
+      <div id="lines-view"><!-- built by app.js --></div>
+    </section>
+
+    <!-- the reconciliation: lines + expenses = the overall P&L -->
+    <section class="card" aria-labelledby="recon-heading">
+      <div class="card-head">
+        <h2 id="recon-heading">How this adds up</h2>
+        <span class="pill" id="recon-pill">&nbsp;</span>
+      </div>
+      <div id="recon-body"><!-- built by app.js --></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Share a line report</h2>
+      </div>
+      <p class="card-hint">
+        Pick a line, check the figures, then share or save its PDF.
+      </p>
+      <div class="filter-row" id="line-pick">
+        <button type="button" class="filter-chip is-active" data-line="rice">Rice</button>
+        <button type="button" class="filter-chip" data-line="husk">Husk</button>
+        <button type="button" class="filter-chip" data-line="cake">Oil cake</button>
+        <button type="button" class="filter-chip" data-line="all">All three</button>
+      </div>
+      <div class="export-preview" id="line-preview"></div>
+      <button type="button" class="btn btn-primary btn-block btn-add" id="btn-line-pdf">
+        <span class="btn-add-icon" aria-hidden="true">&#128228;</span> Share this report
+      </button>
     </section>
   </section>
 
@@ -539,8 +606,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=8"></script>
-<script src="pdf.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="calc.js?v=9"></script>
+<script src="pdf.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
