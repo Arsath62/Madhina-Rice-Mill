@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v10 - 2026-12-02';
+var APP_BUILD = 'v11 - 2026-12-02';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -584,8 +584,74 @@ var APP_BUILD = 'v10 - 2026-12-02';
     renderMonthSelect(key);
     renderReportStrip(report);
     renderStatementSummary(report);
+    renderStatementCalc(report);
     renderStatementTable(report);
     renderStatementBreakdown(report);
+
+    var gen = $('#doc-generated');
+    if (gen) gen.textContent = 'Generated ' + prettyDate(C.todayIso());
+  }
+
+  /**
+   * The profit and loss calculation itself: money in, money out, the net
+   * they leave, and - when husk moved - what each kilo earned. This is the
+   * block that shows how the profit was arrived at, not just what it is.
+   */
+  function renderStatementCalc(report) {
+    var box = $('#doc-calc');
+    if (!box) return;
+    box.textContent = '';
+
+    if (report.isEmpty) return;
+
+    var p = report.pnl;
+
+    var head = el('div', 'doc-calc-head');
+    head.appendChild(el('span', 'doc-calc-title', 'Profit & Loss calculation'));
+    if (typeof p.margin === 'number') {
+      head.appendChild(el('span', 'doc-calc-margin',
+        'Margin ' + p.margin.toFixed(1) + '%'));
+    }
+    box.appendChild(head);
+
+    var rows = el('div', 'doc-calc-rows');
+    [
+      ['Money in (revenue)', formatMoney(p.revenue.total), 'is-in', ''],
+      ['Money out (costs)', formatMoney(p.costs.total), 'is-out', '\u2212'],
+      ['Net profit', formatMoney(p.net, { showPlus: true }),
+        p.net < 0 ? 'is-out' : 'is-in', '=']
+    ].forEach(function (r) {
+      var row = el('div', 'doc-calc-row ' + r[2]);
+      row.appendChild(el('span', 'doc-calc-op', r[3]));
+      row.appendChild(el('span', 'doc-calc-label', r[0]));
+      row.appendChild(el('span', 'doc-calc-value', r[1]));
+      rows.appendChild(row);
+    });
+    box.appendChild(rows);
+
+    var bits = [];
+    if (report.daysWorked) {
+      bits.push(formatMoney(report.avgNetPerWorkedDay, { showPlus: true }) +
+        ' per working day');
+    }
+    if (p.count) bits.push(p.count + (p.count === 1 ? ' record' : ' records'));
+    if (bits.length) {
+      box.appendChild(el('p', 'doc-calc-note', bits.join(' \u00B7 ')));
+    }
+
+    // the husk trade's own profit, in the same units the trade runs on
+    var husk = C.huskDetail(state.entries, report.from, report.to);
+    if (!husk.isEmpty && husk.profitPerKgPaise !== null && husk.sell.qtyKg) {
+      var hk = el('div', 'doc-calc-husk');
+      hk.appendChild(el('span', 'doc-calc-husk-label', 'Husk trade'));
+      hk.appendChild(el('span', 'doc-calc-husk-value',
+        'bought at ' + C.formatRate(husk.buy.avgRatePaise) + '/kg, sold at ' +
+        C.formatRate(husk.sell.avgRatePaise) + '/kg \u2192 profit ' +
+        C.formatRate(husk.profitPerKgPaise) + ' per kg; on ' +
+        C.formatQuantity(husk.sell.qtyKg) + ' kg sold = ' +
+        formatMoney(husk.profitOnSoldPaise)));
+      box.appendChild(hk);
+    }
   }
 
   function renderMonthSelect(currentKey) {
@@ -2173,16 +2239,17 @@ var APP_BUILD = 'v10 - 2026-12-02';
 
     var host = $('#lines-view');
     host.textContent = '';
+    var husk = huskOf(range);
     if (state.linesView === 'share') renderLineShares(host, data);
-    else renderLineCompare(host, data);
+    else renderLineCompare(host, data, husk);
 
     renderReconciliation(data);
-    renderHusk(huskOf(range));
+    renderHusk(husk);
     renderLinePreview(data);
   }
 
   /** Revenue per line as a simple stacked bar - readable at a glance. */
-  function renderLineCompare(host, data) {
+  function renderLineCompare(host, data, husk) {
     var peak = Math.max.apply(null, data.lines.map(function (l) {
       return Math.max(l.moneyIn, Math.abs(l.net));
     }).concat([1]));
@@ -2262,6 +2329,14 @@ var APP_BUILD = 'v10 - 2026-12-02';
 
       if (line.takesNoInput) {
         card.appendChild(el('p', 'line-note', 'Money out: ' + line.takesNoInput + '.'));
+      }
+
+      // the husk line states its per-kilo profit, the figure a trade runs on
+      if (line.key === 'husk' && husk && husk.profitPerKgPaise !== null) {
+        card.appendChild(el('p', 'line-profit',
+          'Profit ' + C.formatRate(husk.profitPerKgPaise) + ' per kg \u00B7 ' +
+          formatMoney(husk.profitOnSoldPaise, { showPlus: true }) + ' on ' +
+          C.formatQuantity(husk.sell.qtyKg) + ' kg sold'));
       }
 
       var openIt = el('button', 'btn btn-ghost btn-small btn-block', 'See the days');
@@ -2459,6 +2534,41 @@ var APP_BUILD = 'v10 - 2026-12-02';
       cards.appendChild(box);
     });
 
+    // ---- the profit: buying rate, selling rate, profit per kilo ----
+    var profitBox = $('#husk-profit');
+    if (profitBox) {
+      profitBox.textContent = '';
+      if (!husk.isEmpty) {
+        var profitFigs = [
+          ['Buying rate',
+            husk.buy.avgRatePaise !== null
+              ? C.formatRate(husk.buy.avgRatePaise) + '/kg' : '\u2014', ''],
+          ['Selling rate',
+            husk.sell.avgRatePaise !== null
+              ? C.formatRate(husk.sell.avgRatePaise) + '/kg' : '\u2014', ''],
+          ['Profit per 1 kg',
+            husk.profitPerKgPaise !== null
+              ? C.formatRate(husk.profitPerKgPaise) + '/kg' : '\u2014',
+            husk.profitPerKgPaise !== null && husk.profitPerKgPaise < 0
+              ? 'is-loss' : 'is-profit'],
+          ['On ' + (husk.sell.qtyKg ? C.formatQuantity(husk.sell.qtyKg) : '0') + ' kg sold',
+            husk.profitOnSoldPaise !== null
+              ? formatMoney(husk.profitOnSoldPaise, { showPlus: true }) : '\u2014',
+            husk.profitOnSoldPaise !== null && husk.profitOnSoldPaise < 0
+              ? 'is-loss' : 'is-profit']
+        ];
+        profitFigs.forEach(function (f) {
+          var box = el('div', 'husk-profit-cell ' + f[2]);
+          box.appendChild(el('span', 'husk-profit-label', f[0]));
+          box.appendChild(el('span', 'husk-profit-value', f[1]));
+          profitBox.appendChild(box);
+        });
+        profitBox.hidden = false;
+      } else {
+        profitBox.hidden = true;
+      }
+    }
+
     // ---- the table ----
     var head = $('#husk-head');
     var body = $('#husk-body');
@@ -2512,8 +2622,10 @@ var APP_BUILD = 'v10 - 2026-12-02';
         tr.appendChild(cell('Sold kg', d.sellQty ? C.formatQuantity(d.sellQty) : '\u2014'));
         tr.appendChild(cell('Sold Rs', d.sellPaise ? formatMoney(d.sellPaise) : '\u2014'));
         tr.appendChild(cell('Sell rate', d.sellQty ? C.formatRate(Math.round(d.sellPaise / d.sellQty)) : '\u2014'));
-        tr.appendChild(cell('Kept Rs', formatMoney(d.netPaise, { showPlus: true }),
-          d.netPaise < 0 ? 'is-loss' : ''));
+        var keptTd = cell('Kept Rs', formatMoney(d.netPaise, { showPlus: true }),
+          d.netPaise < 0 ? 'is-loss' : '');
+        keptTd.classList.add('husk-kept');
+        tr.appendChild(keptTd);
 
         body.appendChild(tr);
       });
@@ -2531,8 +2643,9 @@ var APP_BUILD = 'v10 - 2026-12-02';
     ttr.appendChild(el('td', 'num', formatMoney(husk.sell.paise)));
     ttr.appendChild(el('td', 'num',
       husk.sell.avgRatePaise !== null ? C.formatRate(husk.sell.avgRatePaise) : '\u2014'));
-    ttr.appendChild(el('td', 'num' + (husk.netPaise < 0 ? ' is-loss' : ''),
-      formatMoney(husk.netPaise, { showPlus: true })));
+    var footKept = el('td', 'num husk-kept' + (husk.netPaise < 0 ? ' is-loss' : ''),
+      formatMoney(husk.netPaise, { showPlus: true }));
+    ttr.appendChild(footKept);
     foot.appendChild(ttr);
 
     // a plain-language reading, so the numbers are not left to interpretation
@@ -2556,6 +2669,11 @@ var APP_BUILD = 'v10 - 2026-12-02';
         sentence += ', a spread of ' + C.formatRate(husk.spreadPaise) + '/kg between buying and selling';
       }
       sentence += '.';
+      if (husk.profitPerKgPaise !== null && husk.sell.qtyKg) {
+        sentence += ' Every kilo sold earned ' + C.formatRate(husk.profitPerKgPaise) +
+          ', so the ' + C.formatQuantity(husk.sell.qtyKg) + ' kg sold earned ' +
+          formatMoney(husk.profitOnSoldPaise) + '.';
+      }
       if (husk.qtyBalance > 0) {
         sentence += ' ' + C.formatQuantity(husk.qtyBalance) +
           ' kg more was bought than sold, so it is still in stock.';
@@ -2615,7 +2733,17 @@ var APP_BUILD = 'v10 - 2026-12-02';
         ['Bought', formatMoney(husk.buy.paise), 'is-out'],
         ['Sold', formatMoney(husk.sell.paise), 'is-in'],
         ['Kept', formatMoney(husk.netPaise, { showPlus: true }),
-          husk.netPaise < 0 ? 'is-out' : 'is-in']
+          husk.netPaise < 0 ? 'is-out' : 'is-in'],
+        ['Profit / kg',
+          husk.profitPerKgPaise !== null
+            ? C.formatRate(husk.profitPerKgPaise) + '/kg' : '\u2014',
+          husk.profitPerKgPaise !== null && husk.profitPerKgPaise < 0
+            ? 'is-out' : 'is-in'],
+        ['Profit on sold',
+          husk.profitOnSoldPaise !== null
+            ? formatMoney(husk.profitOnSoldPaise, { showPlus: true }) : '\u2014',
+          husk.profitOnSoldPaise !== null && husk.profitOnSoldPaise < 0
+            ? 'is-out' : 'is-in']
       ].forEach(function (r) {
         var wrap = el('div', 'export-figure ' + r[2]);
         wrap.appendChild(el('dt', null, r[0]));
@@ -2792,14 +2920,20 @@ var APP_BUILD = 'v10 - 2026-12-02';
       return copy;
     });
 
+    var husk = C.huskDetail(state.entries, range.from, range.to);
+
     var bytes = root0().RiceMillPdf.buildReport({
       millName: 'Madhina Rice Mill',
       title: 'Daily record and Profit & Loss',
       period: { label: report.label, from: range.from, to: range.to },
       days: rows,
       dayCount: report.dayCount,
+      daysWorked: report.dayCount,
+      avgNet: report.dayCount > 0
+        ? Math.round(report.pnl.net / report.dayCount) : 0,
       pnl: report.pnl,
       totals: report.totals,
+      husk: husk.isEmpty ? null : husk,
       breakdown: breakdown,
       generatedAt: prettyDate(C.todayIso())
     });
@@ -2996,6 +3130,8 @@ var APP_BUILD = 'v10 - 2026-12-02';
     else lineRevenue.oilcakeSell = line.moneyIn;
 
     var lineCosts = { huskBuy: line.moneyOut, expense: 0, total: line.moneyOut };
+    var lineHusk = line.key === 'husk'
+      ? C.huskDetail(state.entries, range.from, range.to) : null;
 
     return {
       bytes: root0().RiceMillPdf.buildReport({
@@ -3011,6 +3147,7 @@ var APP_BUILD = 'v10 - 2026-12-02';
           margin: line.margin
         },
         totals: line.quantity,
+        husk: lineHusk && !lineHusk.isEmpty ? lineHusk : null,
         breakdown: {
           revenue: [{ label: line.name + ' sold', paise: line.moneyIn }],
           costs: line.moneyOut > 0

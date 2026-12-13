@@ -725,6 +725,31 @@ test('husk detail tracks the day-by-day balance in kg', () => {
   assert.equal(h.qtyBalance, 50, 'sell minus buy, in kg');
 });
 
+test('husk detail states the profit for one kilo and for the sold kilos', () => {
+  const h = calc.huskDetail(huskEntries, '2026-12-01', '2026-12-31');
+
+  // bought 100 kg at 4.00, sold 150 kg at 5.00
+  assert.equal(h.profitPerKgPaise, R(1), 'one kilo earned 1.00');
+
+  // the sold kilos cost 150 x 4.00 = 600.00 to buy
+  assert.equal(h.cogsPaise, R(600));
+  assert.equal(h.profitOnSoldPaise, R(150), '750 received - 600 cost');
+});
+
+test('husk detail has no per-kilo profit when one side is missing', () => {
+  const onlyBuy = calc.huskDetail(
+    [{ date: '2026-12-01', type: 'husk-buy', paise: R(400), qtyKg: 100, ratePaise: R(4) }],
+    '2026-12-01', '2026-12-31');
+  assert.equal(onlyBuy.profitPerKgPaise, null);
+  assert.equal(onlyBuy.profitOnSoldPaise, null);
+
+  const onlySell = calc.huskDetail(
+    [{ date: '2026-12-01', type: 'husk-sell', paise: R(500), qtyKg: 100, ratePaise: R(5) }],
+    '2026-12-01', '2026-12-31');
+  assert.equal(onlySell.profitPerKgPaise, null);
+  assert.equal(onlySell.profitOnSoldPaise, null);
+});
+
 test('husk detail is empty rather than broken when there is no husk', () => {
   const h = calc.huskDetail(
     [{ date: '2026-12-01', type: 'sale', paise: R(1000) }],

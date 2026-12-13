@@ -1141,6 +1141,16 @@ input[type="date"]:focus, input[type="text"]:focus {
     background: var(--paper);
   }
   .doc-table .num { text-align: right; }
+  /* undo the stacked-card cell rules: in a real table these cells must be
+     plain table-cells, right-aligned under their headers - otherwise the
+     numbers drift left while the headers stay right */
+  .doc-table td.num:not(.col-net) {
+    display: table-cell;
+    justify-content: normal;
+    gap: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
   /* in table mode the placeholder dash keeps columns aligned */
   .doc-table td.num.is-none { display: table-cell; }
   /* labels are unnecessary once the header row is visible */
@@ -1201,7 +1211,114 @@ input[type="date"]:focus, input[type="text"]:focus {
 
 .doc-note { margin: 0; font-size: .625rem; color: var(--ink-300); max-width: 34ch; }
 
+.doc-foot-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+
+.doc-generated {
+  margin: 0;
+  font-size: .625rem;
+  color: var(--ink-300);
+  font-variant-numeric: tabular-nums;
+}
+
 .doc-sign { margin: 0; font-size: .6875rem; color: var(--ink-500); }
+
+/* ---- the profit and loss calculation ---- */
+
+.doc-calc {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  padding: 11px 13px;
+  margin: 0 0 14px;
+}
+
+.doc-calc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.doc-calc-title {
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.doc-calc-margin {
+  font-size: .75rem;
+  font-weight: 800;
+  color: var(--green-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-calc-rows { display: flex; flex-direction: column; gap: 4px; }
+
+.doc-calc-row {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 8px;
+  align-items: baseline;
+  font-size: .8125rem;
+}
+
+.doc-calc-op {
+  font-weight: 800;
+  color: var(--ink-500);
+  text-align: right;
+}
+
+.doc-calc-label { color: var(--ink-700); }
+
+.doc-calc-value {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+
+.doc-calc-row.is-in .doc-calc-value { color: var(--green-600); }
+.doc-calc-row.is-out .doc-calc-value { color: var(--red-600); }
+
+.doc-calc-row:last-child {
+  border-top: 1.5px solid var(--green-700);
+  padding-top: 5px;
+  margin-top: 2px;
+  font-size: .875rem;
+}
+
+.doc-calc-row:last-child .doc-calc-label { font-weight: 800; color: var(--ink-900); }
+.doc-calc-row:last-child .doc-calc-value { font-size: 1rem; }
+
+.doc-calc-note {
+  margin: 8px 0 0;
+  font-size: .6875rem;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-calc-husk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: .75rem;
+}
+
+.doc-calc-husk-label {
+  font-weight: 800;
+  color: var(--green-800);
+  white-space: nowrap;
+}
+
+.doc-calc-husk-value {
+  color: var(--ink-700);
+  font-variant-numeric: tabular-nums;
+}
 
 @media (min-width: 560px) {
   .doc-summary { grid-template-columns: repeat(3, 1fr); }
@@ -1284,6 +1401,15 @@ input[type="date"]:focus, input[type="text"]:focus {
   }
 
   .doc-table .num { text-align: right; }
+
+  /* the stacked-card cell rules must not leak into the printed table */
+  .doc-table td.num:not(.col-net) {
+    display: table-cell;
+    justify-content: normal;
+    gap: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
 
   /* the printed page has a header row, so inline labels would duplicate it */
   .doc-table td.num:not(.col-net)::before,
@@ -1992,7 +2118,7 @@ input[type="date"]:focus, input[type="text"]:focus {
 
 .export-figures {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 8px;
   margin: 0 0 12px;
 }
@@ -2372,7 +2498,7 @@ button.day-head:active { background: #eaf1ec; }
 
 .line-rows {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
   gap: 6px;
   margin: 0 0 10px;
   padding: 8px;
@@ -2396,6 +2522,8 @@ button.day-head:active { background: #eaf1ec; }
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--ink-900);
+  /* right-aligned so the decimals stack into one column */
+  text-align: right;
 }
 
 .line-row.is-in dd { color: var(--green-600); }
@@ -2421,6 +2549,17 @@ button.day-head:active { background: #eaf1ec; }
 
 .line-facts { margin: 0 0 6px; font-size: .75rem; color: var(--ink-500); }
 .line-note { margin: 0 0 8px; font-size: .6875rem; color: var(--ink-500); font-style: italic; }
+
+.line-profit {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  font-size: .75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-700);
+  background: #eaf6ef;
+  border-radius: 8px;
+}
 
 /* ---- share of profit ---- */
 
@@ -2540,7 +2679,6 @@ button.day-head:active { background: #eaf1ec; }
 .preview-line-net.is-loss { color: var(--red-600); }
 
 @media (max-width: 400px) {
-  .line-rows { grid-template-columns: 1fr 1fr; }
   .recon-table { font-size: .75rem; }
 }
 
@@ -2632,8 +2770,177 @@ button.day-head:active { background: #eaf1ec; }
   font-size: .8125rem;
 }
 
-@media (max-width: 400px) {
+@media (max-width: 480px) {
   .husk-cards { grid-template-columns: 1fr; }
   .husk-card { flex-direction: row; align-items: baseline; gap: 8px; }
   .husk-card-sub { margin-left: auto; }
+}
+
+/* ---- buying rate, selling rate, profit per kilo ---- */
+
+.husk-profit {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.husk-profit-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.husk-profit-label {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.husk-profit-value {
+  font-size: .875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+  white-space: nowrap;
+}
+
+.husk-profit-cell.is-profit .husk-profit-value { color: var(--green-700); }
+.husk-profit-cell.is-loss .husk-profit-value { color: var(--red-600); }
+
+@media (max-width: 560px) {
+  .husk-profit { grid-template-columns: 1fr 1fr; }
+}
+
+/* --------------------------------------------------------------
+   The husk table.
+
+   MOBILE FIRST: eight columns cannot fit a phone, so below 640px each
+   row becomes a small card - bought on the left, sold on the right -
+   with every figure labelled. From 641px up it is a real table with
+   the columns aligned under their headers.
+   -------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .husk-table,
+  .husk-table tbody,
+  .husk-table tfoot,
+  .husk-table tr { display: block; }
+
+  .husk-table { min-width: 0; }
+  .husk-table thead { display: none; }
+  .husk-table-wrap { overflow-x: visible; margin: 0; padding: 0; }
+
+  .husk-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 10px;
+    padding: 9px 10px;
+    margin-bottom: 7px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--green-600);
+    border-radius: 9px;
+    background: #fff;
+  }
+
+  .husk-table td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    min-width: 0;
+  }
+
+  /* date top-left, kept top-right */
+  .husk-table td.husk-col-date {
+    grid-column: 1;
+    grid-row: 1;
+    font-weight: 800;
+    font-size: .8125rem;
+    color: var(--ink-900);
+  }
+
+  .husk-table td.husk-kept {
+    grid-column: 2;
+    grid-row: 1;
+    display: block;
+    text-align: right;
+    font-weight: 800;
+    font-size: .875rem;
+    color: var(--green-700);
+  }
+
+  .husk-table td.husk-kept::before { content: none; }
+  .husk-table td.husk-kept.is-loss { color: var(--red-600); }
+
+  /* bought column on the left, sold column on the right */
+  .husk-table td:nth-child(2) { grid-area: 2 / 1; }
+  .husk-table td:nth-child(5) { grid-area: 2 / 2; }
+  .husk-table td:nth-child(3) { grid-area: 3 / 1; }
+  .husk-table td:nth-child(6) { grid-area: 3 / 2; }
+  .husk-table td:nth-child(4) { grid-area: 4 / 1; }
+  .husk-table td:nth-child(7) { grid-area: 4 / 2; }
+
+  .husk-table td.num {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-700);
+  }
+
+  .husk-table td.num::before {
+    content: attr(data-label);
+    font-size: .625rem;
+    font-weight: 600;
+    color: var(--ink-500);
+    letter-spacing: .02em;
+  }
+
+  .husk-table td.num.is-loss { color: var(--red-600); }
+
+  /* totals card */
+  .husk-table tfoot { display: block; margin-top: 4px; }
+
+  .husk-table tfoot tr {
+    background: #eefaf3;
+    border: 1.5px solid var(--green-700);
+    border-left-width: 3px;
+  }
+
+  .husk-table tfoot td { color: var(--green-800); font-weight: 800; }
+
+  .husk-table tfoot td.husk-col-date {
+    font-size: .6875rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    align-self: center;
+  }
+
+  .husk-table td.doc-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--ink-300);
+    font-style: italic;
+    padding: 12px 0;
+  }
+}
+
+@media (min-width: 641px) {
+  /* wide enough that the eight columns sit comfortably under their headers */
+  .husk-table { min-width: 640px; }
+}
+
+/* print: the new blocks never split across pages */
+@media print {
+  .doc-calc { break-inside: avoid; }
+  .doc-calc-husk { break-inside: avoid; }
+  .doc-generated { color: #555; }
 }
