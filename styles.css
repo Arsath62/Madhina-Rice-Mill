@@ -2054,3 +2054,277 @@ input[type="date"]:focus, input[type="text"]:focus {
   .export-figures { grid-template-columns: 1fr 1fr; }
   .export-figures .export-figure:last-child { grid-column: 1 / -1; }
 }
+
+/* ==================================================================
+   Records: tappable day headers
+   ================================================================== */
+
+#entry-months .day-group { margin-bottom: 2px; }
+
+button.day-head {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: background .16s var(--ease);
+}
+
+button.day-head:hover { background: #f4f8f5; }
+button.day-head:active { background: #eaf1ec; }
+
+.day-chev {
+  flex: 0 0 auto;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--ink-300);
+  margin-left: 2px;
+}
+
+.entry-more {
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  border-top: 1px dashed var(--line);
+  background: transparent;
+  color: var(--green-700);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.entry-more:active { background: var(--green-100); }
+
+/* ==================================================================
+   Day detail sheet
+   ================================================================== */
+
+.modal-sheet--tall { max-height: 92vh; }
+
+.modal-sub {
+  margin: 1px 0 0;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+
+.day-body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+.day-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--green-100);
+  margin-bottom: 14px;
+}
+
+.day-hero.is-loss { background: var(--red-100); }
+
+.day-hero-label {
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--green-800);
+}
+
+.day-hero.is-loss .day-hero-label { color: var(--red-600); }
+
+.day-hero-value {
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-800);
+  letter-spacing: -.02em;
+}
+
+.day-hero.is-loss .day-hero-value { color: var(--red-600); }
+
+.day-hero-sub { font-size: .75rem; font-weight: 600; color: var(--ink-700); }
+
+.day-sides {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 480px) {
+  .day-sides { grid-template-columns: 1fr 1fr; }
+}
+
+.day-side {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.day-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+
+.day-side-label {
+  font-size: .6875rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.day-side-total {
+  font-size: .8125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-side.is-in .day-side-total { color: var(--green-600); }
+.day-side.is-out .day-side-total { color: var(--red-600); }
+
+.day-side-list { list-style: none; margin: 0; padding: 0; }
+
+.day-side-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: .8125rem;
+  color: var(--ink-700);
+}
+
+.day-side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-side-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-side-empty { color: var(--ink-500); font-style: italic; }
+
+.day-section {
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin: 14px 0 6px;
+}
+
+.day-qty-list { list-style: none; margin: 0; padding: 0; }
+
+.day-qty-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 0;
+  font-size: .8125rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.day-qty-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.day-entry-list { margin-top: 4px; }
+
+.day-actions {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.day-actions .btn-ghost {
+  min-width: 48px;
+  min-height: 48px;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.day-actions .btn-ghost:disabled { opacity: .35; }
+
+/* ==================================================================
+   Sheet screen: live report strip
+   ================================================================== */
+
+.report-strip { margin-bottom: 14px; }
+
+.report-figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.report-figure {
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.report-figure-label {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.report-figure-value {
+  font-size: .875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+
+.report-figure.is-in .report-figure-value { color: var(--green-600); }
+.report-figure.is-out .report-figure-value { color: var(--red-600); }
+
+.report-best {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--gold-400);
+  border-radius: var(--radius-sm);
+  background: var(--gold-100);
+  font: inherit;
+  font-size: .8125rem;
+  cursor: pointer;
+  margin-bottom: 10px;
+  transition: transform .16s var(--ease);
+}
+
+.report-best:active { transform: scale(.99); }
+
+.report-best-label { font-weight: 800; color: #7a5a10; }
+.report-best-date { flex: 1 1 auto; text-align: left; color: var(--ink-700); }
+.report-best-net {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--green-700);
+}
+
+.report-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.report-actions .btn { flex: 1 1 0; min-width: 96px; }
+
+/* statement rows are buttons now */
+.doc-table tbody tr.doc-row-action { cursor: pointer; }
+.doc-table tbody tr.doc-row-action:hover { background: var(--green-100); }
+.doc-table tbody tr.doc-row-action:focus-visible {
+  outline: 2px solid var(--green-600);
+  outline-offset: -2px;
+}
+
+@media (max-width: 420px) {
+  .report-figures { grid-template-columns: 1fr 1fr; }
+}

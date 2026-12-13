@@ -15,15 +15,15 @@
  *   * a "skip-waiting" message lets the page activate an update at once
  *     instead of waiting for every tab to close.
  */
-var CACHE_NAME = 'madhina-rice-mill-v7';
+var CACHE_NAME = 'madhina-rice-mill-v8';
 
 var SHELL = [
   './',
   './index.html',
-  './styles.css?v=7',
-  './calc.js?v=7',
-  './pdf.js?v=7',
-  './app.js?v=7',
+  './styles.css?v=8',
+  './calc.js?v=8',
+  './pdf.js?v=8',
+  './app.js?v=8',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',

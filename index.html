@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 
@@ -304,6 +304,9 @@
         <button type="button" class="btn btn-ghost btn-small" id="btn-month-csv" title="Download this month as a spreadsheet">
           <span aria-hidden="true">&#8681;</span> CSV
         </button>
+        <button type="button" class="btn btn-ghost btn-small" id="btn-share-month">
+          <span aria-hidden="true">&#128228;</span> Share
+        </button>
         <button type="button" class="btn btn-ghost btn-small" id="btn-print">
           <span aria-hidden="true">&#128424;</span> Print / PDF
         </button>
@@ -319,6 +322,13 @@
       </div>
       <button type="button" class="icon-btn icon-btn--dark" id="btn-next-month" aria-label="Next month">&#8250;</button>
     </div>
+
+    <p class="card-hint no-print" id="statement-hint">
+      Tap any day to see everything recorded that day.
+    </p>
+
+    <!-- interactive figures for the chosen month -->
+    <div class="report-strip no-print" id="report-strip"></div>
 
     <!-- the printable document -->
     <div class="statement-doc" id="statement-doc">
@@ -459,6 +469,30 @@
   </div>
 </div>
 
+<!-- ================= DAY DETAIL SHEET ================= -->
+<div class="modal" id="day-modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-sheet modal-sheet--tall" role="dialog" aria-modal="true"
+       aria-labelledby="day-modal-title">
+    <div class="modal-grab" aria-hidden="true"></div>
+    <div class="modal-head">
+      <div>
+        <h2 id="day-modal-title">Day</h2>
+        <p class="modal-sub" id="day-modal-sub">&nbsp;</p>
+      </div>
+      <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+    </div>
+    <div class="day-body" id="day-modal-body"><!-- built by app.js --></div>
+    <div class="modal-actions day-actions">
+      <button type="button" class="btn btn-ghost" id="btn-day-prev" aria-label="Previous day">&#8249;</button>
+      <button type="button" class="btn btn-primary btn-block" id="btn-day-pdf">
+        <span aria-hidden="true">&#128228;</span> Share this day
+      </button>
+      <button type="button" class="btn btn-ghost" id="btn-day-next" aria-label="Next day">&#8250;</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= SETTINGS MODAL ================= -->
 <div class="modal" id="settings" hidden>
   <div class="modal-backdrop" data-close></div>
@@ -505,8 +539,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=7"></script>
-<script src="pdf.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="calc.js?v=8"></script>
+<script src="pdf.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v7 - 2026-12-02';
+var APP_BUILD = 'v8 - 2026-12-02';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -42,6 +42,9 @@ var APP_BUILD = 'v7 - 2026-12-02';
     exportFrom: null,       // 'YYYY-MM-DD'
     exportTo: null,
     lastPdf: null,          // { blob, filename, label } for the share sheet
+    openDay: null,          // 'YYYY-MM-DD' shown in the day detail sheet
+    dayShift: 0,            // index offset when stepping through a month
+    dayList: [],            // the dates being stepped through
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     draftCustomName: '',
@@ -554,7 +557,9 @@ var APP_BUILD = 'v7 - 2026-12-02';
 
   /** Pick the initial month: the newest month with data, else this month. */
   function initialMonthKey() {
-    var months = C.monthsWithData(state.entries);
+    // same list the Records tab uses, so the Sheet can never be stuck on a
+    // month you cannot navigate to
+    var months = C.monthKeysUpTo(state.entries, C.todayIso());
     return months.length ? months[0] : C.monthKeyOf(C.todayIso());
   }
 
@@ -574,6 +579,7 @@ var APP_BUILD = 'v7 - 2026-12-02';
     $('#doc-range').textContent = prettyDate(report.from) + ' \u2013 ' + prettyDate(report.to);
 
     renderMonthSelect(key);
+    renderReportStrip(report);
     renderStatementSummary(report);
     renderStatementTable(report);
     renderStatementBreakdown(report);
@@ -583,7 +589,9 @@ var APP_BUILD = 'v7 - 2026-12-02';
     var select = $('#month-select');
     if (!select) return;
 
-    var months = C.monthsWithData(state.entries);
+    // same list the Records tab uses, so the Sheet can never be stuck on a
+    // month you cannot navigate to
+    var months = C.monthKeysUpTo(state.entries, C.todayIso());
     // Always include the month being viewed, even if it is empty.
     if (months.indexOf(currentKey) === -1) months.push(currentKey);
     months.sort().reverse();
@@ -595,6 +603,84 @@ var APP_BUILD = 'v7 - 2026-12-02';
       if (key === currentKey) opt.selected = true;
       select.appendChild(opt);
     });
+  }
+
+  /**
+   * Live controls and figures for the statement month: days worked, best day,
+   * and buttons that jump to the same figures as a PDF or on the Stats screen.
+   * This is what makes the report screen operable rather than a printed page
+   * shown on a phone.
+   */
+  function renderReportStrip(report) {
+    var host = $('#report-strip');
+    if (!host) return;
+    host.textContent = '';
+
+    if (report.isEmpty) {
+      host.appendChild(el('p', 'empty-note',
+        'No records in ' + report.label + '. Choose another month.'));
+      return;
+    }
+
+    var p = report.pnl;
+
+    var figures = el('div', 'report-figures');
+    [
+      ['Money in', formatMoney(p.revenue.total), 'is-in'],
+      ['Money out', formatMoney(p.costs.total), 'is-out'],
+      ['Net', formatMoney(p.net, { showPlus: true }), p.net < 0 ? 'is-out' : 'is-in'],
+      ['Days worked', String(report.daysWorked), ''],
+      ['Average / day', formatMoney(report.avgNetPerWorkedDay, { showPlus: true }),
+        report.avgNetPerWorkedDay < 0 ? 'is-out' : 'is-in']
+    ].forEach(function (f) {
+      var box = el('div', 'report-figure ' + f[2]);
+      box.appendChild(el('span', 'report-figure-label', f[0]));
+      box.appendChild(el('span', 'report-figure-value', f[1]));
+      figures.appendChild(box);
+    });
+    host.appendChild(figures);
+
+    if (report.bestDay) {
+      var best = el('button', 'report-best');
+      best.type = 'button';
+      best.appendChild(el('span', 'report-best-label', 'Best day'));
+      best.appendChild(el('span', 'report-best-date',
+        C.reportDateLabel(report.bestDay.date)));
+      best.appendChild(el('span', 'report-best-net',
+        formatMoney(report.bestDay.net, { showPlus: true })));
+      best.addEventListener('click', function () {
+        openStatementDay(report.bestDay.date);
+      });
+      host.appendChild(best);
+    }
+
+    var actions = el('div', 'report-actions');
+    [
+      ['Open in Stats', function () { showScreen('stats'); }],
+      ['Share this month', function () { shareStatementMonth(); }],
+      ['CSV', exportMonthCsv]
+    ].forEach(function (a) {
+      var b = el('button', 'btn btn-ghost btn-small', a[0]);
+      b.type = 'button';
+      b.addEventListener('click', a[1]);
+      actions.appendChild(b);
+    });
+    host.appendChild(actions);
+  }
+
+  /** Send the statement's month to the Share screen, ready to build. */
+  function shareStatementMonth() {
+    var key = state.statementMonth || C.monthKeyOf(C.todayIso());
+    var bounds = C.monthKeyBounds(key);
+    state.exportFrom = bounds.from;
+    state.exportTo = bounds.to;
+    state.exportPreset = null;
+    showScreen('export');
+    var ef = $('#export-from');
+    var et = $('#export-to');
+    if (ef) ef.value = bounds.from;
+    if (et) et.value = bounds.to;
+    renderExport();
   }
 
   function renderStatementSummary(report) {
@@ -666,8 +752,19 @@ var APP_BUILD = 'v7 - 2026-12-02';
       body.appendChild(tr);
     } else {
       report.days.forEach(function (day) {
-        var row = el('tr');
-        if (day.net === 0) row.className = 'is-quiet';
+        var row = el('tr', 'doc-row-action');
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('title',
+          'Open everything recorded on ' + C.reportDateLabel(day.date));
+        row.addEventListener('click', function () { openStatementDay(day.date); });
+        row.addEventListener('keydown', function (evt) {
+          if (evt.key === 'Enter' || evt.key === ' ') {
+            evt.preventDefault();
+            openStatementDay(day.date);
+          }
+        });
+        if (day.net === 0) row.className = 'is-quiet doc-row-action';
 
         var dateCell = el('td', 'col-date', shortDate(day.date));
         dateCell.setAttribute('data-label', 'Date');
@@ -842,11 +939,23 @@ var APP_BUILD = 'v7 - 2026-12-02';
       if (group.key === thisMonthKey) head.appendChild(el('span', 'month-head-tag', 'current'));
       host.appendChild(head);
 
-      var list = el('ul', 'entry-list');
-      group.entries.forEach(function (entry, index) {
-        list.appendChild(buildEntryRow(entry, index, group.key));
+      // Split the month into days. The day header is the tap target that
+      // opens that day's full report, so a person can see one day in depth
+      // without losing the month's overview.
+      var byDate = {};
+      var days = [];
+      group.entries.forEach(function (entry) {
+        if (!byDate[entry.date]) {
+          byDate[entry.date] = { date: entry.date, entries: [] };
+          days.push(byDate[entry.date]);
+        }
+        byDate[entry.date].entries.push(entry);
       });
-      host.appendChild(list);
+
+      days.forEach(function (day) {
+        day.pnl = C.computePnl(day.entries);
+        host.appendChild(buildDayBlock(day, group.key));
+      });
     });
 
     // progressive disclosure: nothing is hidden, but the page stays fast
@@ -891,45 +1000,61 @@ var APP_BUILD = 'v7 - 2026-12-02';
     });
   }
 
-  /** One day: a header strip with the date and the day's totals, then rows. */
-  function buildDayGroup(day) {
+  /**
+   * One day inside a month: a tappable header carrying the date, that day's
+   * money in / out / net, and its records beneath.
+   *
+   * The header opens the day detail sheet - the full breakdown for that day -
+   * so a single day can be inspected without losing the month around it.
+   */
+  function buildDayBlock(day, monthKey) {
     var wrap = el('section', 'day-group');
 
-    var head = el('div', 'day-head');
-    var dateBits = C.dateParts(day.date);
+    var head = el('button', 'day-head');
+    head.type = 'button';
+    head.setAttribute('aria-label',
+      'Open the full report for ' + C.reportDateLabel(day.date));
 
+    var parts = C.dateParts(day.date);
     var dateBox = el('div', 'day-date');
-    dateBox.appendChild(el('span', 'day-num', String(parseInt(day.date.slice(8, 10), 10))));
-    var dow = el('span', 'day-dow', dateBits.dowShort);
+    dateBox.appendChild(el('span', 'day-num', String(parts.day)));
+    var dow = el('span', 'day-dow', parts.dowShort);
     if (day.date === C.todayIso()) dow.classList.add('is-today');
     dateBox.appendChild(dow);
     head.appendChild(dateBox);
 
-    // income and expense for the day, right-aligned like a money app
-    var inNode = el('span', 'day-in',
-      day.pnl.revenue.total ? formatMoney(day.pnl.revenue.total) : '\u2014');
-    var outNode = el('span', 'day-out',
-      day.pnl.costs.total ? formatMoney(day.pnl.costs.total) : '\u2014');
-    head.appendChild(inNode);
-    head.appendChild(outNode);
+    head.appendChild(el('span', 'day-in',
+      day.pnl.revenue.total ? formatMoney(day.pnl.revenue.total) : '\u2014'));
+    head.appendChild(el('span', 'day-out',
+      day.pnl.costs.total ? formatMoney(day.pnl.costs.total) : '\u2014'));
+    head.appendChild(el('span', 'day-net' + (day.pnl.net < 0 ? ' is-loss' : ''),
+      formatMoney(day.pnl.net, { showPlus: true })));
 
-    var netNode = el('span', 'day-net' + (day.pnl.net < 0 ? ' is-loss' : ''),
-      formatMoney(day.pnl.net, { showPlus: true }));
-    head.appendChild(netNode);
+    var chev = el('span', 'day-chev', '\u203A');
+    chev.setAttribute('aria-hidden', 'true');
+    head.appendChild(chev);
 
+    head.addEventListener('click', function () { openDay(day.date, monthKey); });
+    addRippleTo(head);
     wrap.appendChild(head);
 
     var list = el('ul', 'entry-list');
-    var LIMIT = 40;   // a single day with more than this is already unusual
+    var LIMIT = 12;
     day.entries.slice(0, LIMIT).forEach(function (entry, index) {
-      list.appendChild(buildEntryRow(entry, index));
+      list.appendChild(buildEntryRow(entry, index, monthKey));
     });
-    if (day.entries.length > LIMIT) {
-      list.appendChild(el('li', 'list-empty',
-        'Showing ' + LIMIT + ' of ' + day.entries.length + '. Export to CSV for the rest.'));
-    }
-    wrap.appendChild(list);
 
+    if (day.entries.length > LIMIT) {
+      var li = el('li');
+      var more = el('button', 'entry-more',
+        '+ ' + (day.entries.length - LIMIT) + ' more \u00B7 open the day');
+      more.type = 'button';
+      more.addEventListener('click', function () { openDay(day.date, monthKey); });
+      li.appendChild(more);
+      list.appendChild(li);
+    }
+
+    wrap.appendChild(list);
     return wrap;
   }
 
@@ -1814,6 +1939,21 @@ var APP_BUILD = 'v7 - 2026-12-02';
     $('#input-restore').value = '';
   }
 
+  /* A sheet is any full-screen overlay; these keep the body lock in one place. */
+  function openSheet(selector) {
+    var node = $(selector);
+    if (!node) return;
+    node.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeSheet(selector) {
+    var node = $(selector);
+    if (!node) return;
+    node.hidden = true;
+    document.body.style.overflow = '';
+  }
+
   /* ================================================================ *
    * Range controls
    * ================================================================ */
@@ -1846,6 +1986,147 @@ var APP_BUILD = 'v7 - 2026-12-02';
   /* ================================================================ *
    * Wire up
    * ================================================================ */
+
+  /* ================================================================ *
+   * Day detail sheet - the full report for one day
+   * ================================================================ */
+
+  function openDay(date, monthKey) {
+    state.openDay = date;
+
+    // the dates to step through: every day in the month that has records
+    var bounds = C.monthKeyBounds(monthKey || C.monthKeyOf(date));
+    var inMonth = C.filterByRange(state.entries, bounds.from, bounds.to);
+    var seen = {};
+    state.dayList = [];
+    inMonth.forEach(function (e) {
+      if (!seen[e.date]) { seen[e.date] = true; state.dayList.push(e.date); }
+    });
+    state.dayList.sort();
+    state.dayShift = state.dayList.indexOf(date);
+
+    renderDaySheet();
+    openSheet('#day-modal');
+  }
+
+  function renderDaySheet() {
+    var date = state.openDay;
+    if (!date) return;
+
+    var entries = C.sortNewestFirst(state.entries.filter(function (e) {
+      return e.date === date;
+    }));
+    var pnl = C.computePnl(entries);
+
+    $('#day-modal-title').textContent = C.reportDateLabel(date);
+    $('#day-modal-sub').textContent = entries.length +
+      (entries.length === 1 ? ' record' : ' records');
+
+    var body = $('#day-modal-body');
+    body.textContent = '';
+
+    // headline: net for the day
+    var hero = el('div', 'day-hero' + (pnl.net < 0 ? ' is-loss' : ''));
+    hero.appendChild(el('span', 'day-hero-label', 'Net for the day'));
+    hero.appendChild(el('span', 'day-hero-value',
+      formatMoney(pnl.net, { showPlus: true })));
+    if (pnl.margin !== null) {
+      hero.appendChild(el('span', 'day-hero-sub', 'Margin ' + pnl.margin.toFixed(1) + '%'));
+    }
+    body.appendChild(hero);
+
+    // money in / money out, each split by kind
+    var sides = el('div', 'day-sides');
+    [
+      ['Money in', C.categorySplit(entries, 'revenue'), 'is-in'],
+      ['Money out', C.categorySplit(entries, 'costs'), 'is-out']
+    ].forEach(function (side) {
+      var box = el('div', 'day-side ' + side[2]);
+      var head = el('div', 'day-side-head');
+      head.appendChild(el('span', 'day-side-label', side[0]));
+      head.appendChild(el('span', 'day-side-total', formatMoney(side[1].total)));
+      box.appendChild(head);
+
+      var list = el('ul', 'day-side-list');
+      if (!side[1].rows.length) {
+        list.appendChild(el('li', 'day-side-empty', 'Nothing recorded'));
+      } else {
+        side[1].rows.forEach(function (row) {
+          var li = el('li');
+          li.appendChild(el('span', 'day-side-name', row.icon + ' ' + row.label));
+          li.appendChild(el('span', 'day-side-amount', formatMoney(row.paise)));
+          list.appendChild(li);
+        });
+      }
+      box.appendChild(list);
+      sides.appendChild(box);
+    });
+    body.appendChild(sides);
+
+    // quantities moved, if any
+    var qty = C.rangeReport(state.entries, date, date);
+    var qtyRows = [];
+    if (qty.totals.huskSellQty) qtyRows.push(['Husk sold', qty.totals.huskSellQty]);
+    if (qty.totals.huskBuyQty) qtyRows.push(['Husk bought', qty.totals.huskBuyQty]);
+    if (qty.totals.oilcakeSellQty) qtyRows.push(['Oil cake sold', qty.totals.oilcakeSellQty]);
+
+    if (qtyRows.length) {
+      var qtyBox = el('div', 'day-qty');
+      qtyBox.appendChild(el('h3', 'day-section', 'Quantity moved'));
+      var qtyList = el('ul', 'day-qty-list');
+      qtyRows.forEach(function (r) {
+        var li = el('li');
+        li.appendChild(el('span', 'day-qty-name', r[0]));
+        li.appendChild(el('span', 'day-qty-value', C.formatQuantity(r[1]) + ' kg'));
+        qtyList.appendChild(li);
+      });
+      qtyBox.appendChild(qtyList);
+      body.appendChild(qtyBox);
+    }
+
+    // every record that day, tappable to edit
+    body.appendChild(el('h3', 'day-section',
+      'Records (' + entries.length + ')'));
+    var list = el('ul', 'entry-list day-entry-list');
+    entries.forEach(function (entry, index) {
+      list.appendChild(buildEntryRow(entry, index, C.monthKeyOf(date)));
+    });
+    body.appendChild(list);
+
+    // stepping
+    $('#btn-day-prev').disabled = state.dayShift <= 0;
+    $('#btn-day-next').disabled = state.dayShift >= state.dayList.length - 1;
+  }
+
+  function stepDay(delta) {
+    var next = state.dayShift + delta;
+    if (next < 0 || next >= state.dayList.length) return;
+    state.dayShift = next;
+    state.openDay = state.dayList[next];
+    renderDaySheet();
+  }
+
+  /** Share just the open day as a one-day PDF. */
+  function shareOpenDay() {
+    var date = state.openDay;
+    if (!date) return;
+    state.exportFrom = date;
+    state.exportTo = date;
+    state.exportPreset = null;
+    closeSheet('#day-modal');
+    showScreen('export');
+    var ef = $('#export-from');
+    var et = $('#export-to');
+    if (ef) ef.value = date;
+    if (et) et.value = date;
+    renderExport();
+    toast('Ready to share ' + C.reportDateLabel(date));
+  }
+
+  /** Open a statement day row as the same sheet. */
+  function openStatementDay(date) {
+    openDay(date, C.monthKeyOf(date));
+  }
 
   /* ================================================================ *
    * Share a report (PDF / CSV over any date range)
@@ -2332,7 +2613,8 @@ var APP_BUILD = 'v7 - 2026-12-02';
     // Escape closes whichever sheet is open
     document.addEventListener('keydown', function (evt) {
       if (evt.key !== 'Escape') return;
-      if (!$('#modal').hidden) closeModal();
+      if (!$('#day-modal').hidden) closeSheet('#day-modal');
+      else if (!$('#modal').hidden) closeModal();
       else if (!$('#settings').hidden) closeSettings();
     });
 
@@ -2391,6 +2673,18 @@ var APP_BUILD = 'v7 - 2026-12-02';
       state.exportPreset = null;
       renderExport();
     });
+    // day detail sheet
+    $$('#day-modal [data-close]').forEach(function (n) {
+      n.addEventListener('click', function () { closeSheet('#day-modal'); });
+    });
+    $('#btn-day-prev').addEventListener('click', function () { stepDay(-1); });
+    $('#btn-day-next').addEventListener('click', function () { stepDay(1); });
+    $('#btn-day-pdf').addEventListener('click', shareOpenDay);
+
+    // share the month currently shown on the Sheet
+    var shareMonthBtn = $('#btn-share-month');
+    if (shareMonthBtn) shareMonthBtn.addEventListener('click', shareStatementMonth);
+
     $$('#export-presets .filter-chip').forEach(function (chip) {
       chip.addEventListener('click', function () {
         var key = chip.getAttribute('data-export-range');

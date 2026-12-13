@@ -938,6 +938,238 @@ check('the stats month follows the ledger when it is changed', () => {
     'donut should show last month\'s revenue');
 });
 
+console.log('\n--- Day details ---');
+
+check('records are grouped into tappable days, newest first', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const yest = C.addDaysIso(today, -1);
+
+  addTo(w, 'sale', 2500, today);
+  addTo(w, 'expense', 400, today, { expenseType: 'Electricity' });
+  addTo(w, 'sale', 1800, yest);
+
+  const d = w.document;
+  const groups = Array.from(d.querySelectorAll('.day-group'));
+  assert.equal(groups.length, 2, 'two days, not two months');
+
+  // newest day first
+  const heads = groups.map((g) => g.querySelector('.day-head'));
+  assert.equal(heads[0].tagName, 'BUTTON', 'the day header must be tappable');
+  assert.equal(groups[0].querySelectorAll('.entry').length, 2);
+  assert.equal(groups[1].querySelectorAll('.entry').length, 1);
+
+  // the day header carries that day's own figures
+  assert.ok(/2,500/.test(heads[0].textContent), heads[0].textContent);
+  assert.ok(/400/.test(heads[0].textContent), heads[0].textContent);
+});
+
+check('tapping a day opens the full detail for that day', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 2500, today);
+  addTo(w, 'husk-sell', 400, today);
+  addTo(w, 'expense', 420, today, { expenseType: 'Electricity' });
+  addTo(w, 'expense', 180, today, { customName: 'Diesel' });
+
+  const d = w.document;
+  assert.equal(d.querySelector('#day-modal').hidden, true);
+
+  d.querySelector('.day-group .day-head')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#day-modal').hidden, false, 'the sheet should open');
+  assert.equal(d.querySelector('#day-modal-title').textContent,
+    C.reportDateLabel(today));
+  assert.equal(d.querySelector('#day-modal-sub').textContent, '4 records');
+
+  // the net for the day
+  assert.ok(/2,300\.00/.test(d.querySelector('.day-hero-value').textContent),
+    d.querySelector('.day-hero-value').textContent);
+
+  // money in and out, each split by kind
+  const moneyIn = d.querySelector('.day-side.is-in').textContent;
+  const moneyOut = d.querySelector('.day-side.is-out').textContent;
+  assert.ok(/Rice mill sales/.test(moneyIn) && /2,500/.test(moneyIn), moneyIn);
+  assert.ok(/Husk sold/.test(moneyIn), moneyIn);
+  assert.ok(/Electricity/.test(moneyOut) && /Diesel/.test(moneyOut), moneyOut);
+
+  // quantities moved that day
+  // addTo() enters measured items at 100 kg
+  assert.ok(/100 kg/.test(d.querySelector('.day-qty').textContent),
+    d.querySelector('.day-qty').textContent);
+
+  // every record of the day is listed
+  assert.equal(d.querySelectorAll('#day-modal .entry').length, 4);
+});
+
+check('the day sheet steps through the month and stops at the ends', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 1000, C.addDaysIso(today, -1));
+  addTo(w, 'sale', 2000, today);
+
+  const d = w.document;
+  // open the older day
+  const groups = Array.from(d.querySelectorAll('.day-group'));
+  groups[groups.length - 1].querySelector('.day-head')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#btn-day-prev').disabled, true,
+    'cannot step before the oldest day of the month');
+
+  d.querySelector('#btn-day-next')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#day-modal-title').textContent,
+    C.reportDateLabel(today));
+  assert.equal(d.querySelector('#btn-day-next').disabled, true,
+    'cannot step past the newest day');
+});
+
+check('a day can be shared as its own PDF', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 2500, today);
+
+  const d = w.document;
+  d.querySelector('.day-group .day-head')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  d.querySelector('#btn-day-pdf')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  // it lands on the Share screen with exactly that day selected
+  assert.equal(d.querySelector('#day-modal').hidden, true);
+  assert.equal(d.querySelector('.screen[data-screen="export"]').hidden, false);
+  assert.equal(d.querySelector('#export-from').value, today);
+  assert.equal(d.querySelector('#export-to').value, today);
+
+  const report = w.RiceMillDebug.buildPdfFor(w.RiceMillDebug.exportRange()).report;
+  assert.equal(report.dayCount, 1);
+  assert.equal(report.pnl.revenue.total, 250000);
+});
+
+check('the day sheet closes from the X and from Escape', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 500, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.day-group .day-head')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('#day-modal').hidden, false);
+
+  d.querySelector('#day-modal [data-close]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('#day-modal').hidden, true);
+
+  // and again, closing with the keyboard
+  d.querySelector('.day-group .day-head')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  const esc = new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+  d.dispatchEvent(esc);
+  assert.equal(d.querySelector('#day-modal').hidden, true,
+    'Escape should close the day sheet');
+});
+
+console.log('\n--- Operable report sheet ---');
+
+check('the sheet screen shows live figures for the month', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 5000, today);
+  addTo(w, 'expense', 1200, today, { expenseType: 'Electricity' });
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const strip = d.querySelector('#report-strip');
+  assert.ok(strip.textContent.length > 20, 'the strip should not be empty');
+  assert.ok(/5,000/.test(strip.textContent), 'money in missing: ' + strip.textContent);
+  assert.ok(/1,200/.test(strip.textContent), 'money out missing');
+  assert.ok(/Days worked/.test(strip.textContent));
+});
+
+check('the sheet screen can hand off to Stats and to Share', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 5000, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const buttons = Array.from(d.querySelectorAll('#report-strip .report-actions button'));
+  const labels = buttons.map((b) => b.textContent);
+  assert.ok(labels.includes('Open in Stats'), labels.join('|'));
+  assert.ok(labels.includes('Share this month'), labels.join('|'));
+
+  // Open in Stats really switches screens
+  buttons.find((b) => b.textContent === 'Open in Stats')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('.screen[data-screen="stats"]').hidden, false);
+
+  // and Share this month lands on the export screen dated to the month
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+  Array.from(d.querySelectorAll('#report-strip .report-actions button'))
+    .find((b) => b.textContent === 'Share this month')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('.screen[data-screen="export"]').hidden, false);
+  const bounds = C.monthBounds(C.todayIso());
+  assert.equal(d.querySelector('#export-from').value, bounds.from);
+  assert.equal(d.querySelector('#export-to').value, bounds.to);
+});
+
+check('a statement row opens that day, by click or by keyboard', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 5000, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const row = d.querySelector('#doc-days tr');
+  assert.ok(row.classList.contains('doc-row-action'), 'the row must be actionable');
+  assert.equal(row.getAttribute('role'), 'button');
+
+  row.dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal(d.querySelector('#day-modal').hidden, false);
+  assert.equal(d.querySelector('#day-modal-title').textContent,
+    C.reportDateLabel(today));
+});
+
+check('the best-day button opens that day', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 9000, C.addDaysIso(today, -1));
+  addTo(w, 'sale', 1000, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const best = d.querySelector('.report-best');
+  assert.ok(best, 'the best day should be offered');
+  best.dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#day-modal').hidden, false);
+  assert.equal(d.querySelector('#day-modal-title').textContent,
+    C.reportDateLabel(C.addDaysIso(today, -1)), 'should open the 9,000 day');
+});
+
 console.log('\n--- Share a PDF ---');
 
 check('the Share screen previews the dates before anything is built', () => {
