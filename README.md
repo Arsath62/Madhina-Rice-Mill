@@ -75,6 +75,11 @@ nowhere on screen - which looked exactly like lost data.
 - three months are drawn at first, then "Show older records" adds three more -
   progressive, so a phone with five years of data still opens instantly, but
   **nothing is ever hidden without a count telling you it exists**
+- **date-wise inside each month**: one block per day, with that day's money in,
+  money out and net on the header
+- **tap a day** to open its full report: the net, money in and out split by
+  kind, the quantities moved, and every record that day - then step to the
+  previous or next day, or share just that day as a PDF
 
 ### 2. Stats - where the money went
 
@@ -84,9 +89,17 @@ nowhere on screen - which looked exactly like lost data.
 - a legend with each bucket's share and amount
 - best day, quietest day, average per day, and a day-by-day bar chart
 
-### 3. Sheet - on paper
+### 3. Sheet - the report screen
 
-The printable statement, designed to be printed or saved as PDF.
+The monthly statement, and it is **fully operable**, not a static page:
+
+- a live strip of the month's figures: money in, money out, net, days worked,
+  average per day
+- the **best day**, tappable to open that day
+- **Open in Stats**, **Share this month** and **CSV** buttons
+- every day row in the table is tappable and keyboard-activatable, opening the
+  same day sheet as the Records tab
+- the month picker offers every month that has records, plus this one
 
 ### 4. Share - a PDF over any dates
 
@@ -203,7 +216,7 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `sw.js` | Service worker for offline use. |
 | `tests/calc.test.mjs` | Unit tests for the money engine (45 tests). |
 | `tests/pdf.test.mjs` | Tests for the PDF writer: metrics, alignment, pagination (18 tests). |
-| `tests/ui.test.mjs` | jsdom test that drives the real UI (68 checks). |
+| `tests/ui.test.mjs` | jsdom test that drives the real UI (77 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
 
 The split is deliberate: because P&L logic lives in `calc.js` with no DOM
