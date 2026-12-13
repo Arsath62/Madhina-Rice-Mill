@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v9 - 2026-12-02';
+var APP_BUILD = 'v10 - 2026-12-02';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -2177,6 +2177,7 @@ var APP_BUILD = 'v9 - 2026-12-02';
     else renderLineCompare(host, data);
 
     renderReconciliation(data);
+    renderHusk(huskOf(range));
     renderLinePreview(data);
   }
 
@@ -2394,6 +2395,180 @@ var APP_BUILD = 'v9 - 2026-12-02';
     }
   }
 
+  /** The husk trade for a range, ready for the screen. */
+  function huskOf(range) {
+    return C.huskDetail(state.entries, range.from, range.to);
+  }
+
+  /**
+   * Husk bought vs sold: three figures side by side, then a day-by-day table
+   * with both directions as their own columns. Nothing is netted.
+   */
+  function renderHusk(husk) {
+    var cards = $('#husk-cards');
+    cards.textContent = '';
+
+    $('#husk-pill').textContent = husk.isEmpty ? 'no husk yet' : husk.dayCount +
+      (husk.dayCount === 1 ? ' day' : ' days');
+
+    var figures = [
+      {
+        label: 'Bought',
+        paise: husk.buy.paise,
+        qty: husk.buy.qtyKg,
+        rate: husk.buy.avgRatePaise,
+        count: husk.buy.count,
+        cls: 'is-out'
+      },
+      {
+        label: 'Sold',
+        paise: husk.sell.paise,
+        qty: husk.sell.qtyKg,
+        rate: husk.sell.avgRatePaise,
+        count: husk.sell.count,
+        cls: 'is-in'
+      },
+      {
+        label: 'Kept',
+        paise: husk.netPaise,
+        qty: husk.qtyBalance,
+        rate: husk.spreadPaise,
+        count: null,
+        cls: husk.netPaise < 0 ? 'is-out' : 'is-in',
+        isSpread: true
+      }
+    ];
+
+    figures.forEach(function (f) {
+      var box = el('div', 'husk-card ' + f.cls);
+      box.appendChild(el('span', 'husk-card-label', f.label));
+      box.appendChild(el('span', 'husk-card-money', formatMoney(f.paise)));
+
+      var bits = [];
+      if (f.isSpread) {
+        if (f.rate !== null) bits.push(C.formatRate(f.rate) + '/kg spread');
+        if (f.qty !== 0) {
+          bits.push((f.qty > 0 ? '+' : '') + C.formatQuantity(f.qty) + ' kg');
+        }
+      } else {
+        if (f.qty) bits.push(C.formatQuantity(f.qty) + ' kg');
+        if (f.rate !== null) bits.push(C.formatRate(f.rate) + '/kg');
+        if (!f.qty && f.count) bits.push(f.count + (f.count === 1 ? ' entry' : ' entries'));
+      }
+      box.appendChild(el('span', 'husk-card-sub', bits.join(' \u00B7 ') || '\u2014'));
+      cards.appendChild(box);
+    });
+
+    // ---- the table ----
+    var head = $('#husk-head');
+    var body = $('#husk-body');
+    var foot = $('#husk-foot');
+    head.textContent = '';
+    body.textContent = '';
+    foot.textContent = '';
+
+    var COLS = [
+      { key: 'date', label: 'Date', align: 'left' },
+      { key: 'buyQty', label: 'Bought kg', align: 'right' },
+      { key: 'buyPaise', label: 'Bought Rs', align: 'right' },
+      { key: 'buyRate', label: 'Buy rate', align: 'right' },
+      { key: 'sellQty', label: 'Sold kg', align: 'right' },
+      { key: 'sellPaise', label: 'Sold Rs', align: 'right' },
+      { key: 'sellRate', label: 'Sell rate', align: 'right' },
+      { key: 'netPaise', label: 'Kept Rs', align: 'right' }
+    ];
+
+    var hr = el('tr');
+    COLS.forEach(function (c) {
+      var th = el('th', c.align === 'right' ? 'num' : 'husk-col-date', c.label);
+      th.scope = 'col';
+      hr.appendChild(th);
+    });
+    head.appendChild(hr);
+
+    if (!husk.days.length) {
+      var tr = el('tr');
+      var td = el('td', 'doc-empty', 'No husk bought or sold in ' + husk.label + '.');
+      td.colSpan = COLS.length;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    } else {
+      husk.days.forEach(function (d) {
+        var tr = el('tr');
+
+        var dateTd = el('td', 'husk-col-date', d.dateShort);
+        dateTd.setAttribute('data-label', 'Date');
+        tr.appendChild(dateTd);
+
+        function cell(label, text, cls) {
+          var td = el('td', 'num' + (cls ? ' ' + cls : ''), text);
+          td.setAttribute('data-label', label);
+          return td;
+        }
+
+        tr.appendChild(cell('Bought kg', d.buyQty ? C.formatQuantity(d.buyQty) : '\u2014'));
+        tr.appendChild(cell('Bought Rs', d.buyPaise ? formatMoney(d.buyPaise) : '\u2014'));
+        tr.appendChild(cell('Buy rate', d.buyQty ? C.formatRate(Math.round(d.buyPaise / d.buyQty)) : '\u2014'));
+        tr.appendChild(cell('Sold kg', d.sellQty ? C.formatQuantity(d.sellQty) : '\u2014'));
+        tr.appendChild(cell('Sold Rs', d.sellPaise ? formatMoney(d.sellPaise) : '\u2014'));
+        tr.appendChild(cell('Sell rate', d.sellQty ? C.formatRate(Math.round(d.sellPaise / d.sellQty)) : '\u2014'));
+        tr.appendChild(cell('Kept Rs', formatMoney(d.netPaise, { showPlus: true }),
+          d.netPaise < 0 ? 'is-loss' : ''));
+
+        body.appendChild(tr);
+      });
+    }
+
+    // totals row - both sides summed, kept as the difference
+    var ttr = el('tr', 'row-total');
+    var totalLabel = el('td', 'husk-col-date', 'TOTAL');
+    ttr.appendChild(totalLabel);
+    ttr.appendChild(el('td', 'num', husk.buy.qtyKg ? C.formatQuantity(husk.buy.qtyKg) : '\u2014'));
+    ttr.appendChild(el('td', 'num', formatMoney(husk.buy.paise)));
+    ttr.appendChild(el('td', 'num',
+      husk.buy.avgRatePaise !== null ? C.formatRate(husk.buy.avgRatePaise) : '\u2014'));
+    ttr.appendChild(el('td', 'num', husk.sell.qtyKg ? C.formatQuantity(husk.sell.qtyKg) : '\u2014'));
+    ttr.appendChild(el('td', 'num', formatMoney(husk.sell.paise)));
+    ttr.appendChild(el('td', 'num',
+      husk.sell.avgRatePaise !== null ? C.formatRate(husk.sell.avgRatePaise) : '\u2014'));
+    ttr.appendChild(el('td', 'num' + (husk.netPaise < 0 ? ' is-loss' : ''),
+      formatMoney(husk.netPaise, { showPlus: true })));
+    foot.appendChild(ttr);
+
+    // a plain-language reading, so the numbers are not left to interpretation
+    var bits = [];
+    if (husk.isEmpty) {
+      bits.push('No husk bought or sold in ' + husk.label + '.');
+    } else {
+      if (husk.buy.qtyKg) {
+        bits.push('Bought ' + C.formatQuantity(husk.buy.qtyKg) + ' kg for ' +
+          formatMoney(husk.buy.paise) + ' at about ' +
+          C.formatRate(husk.buy.avgRatePaise) + '/kg');
+      }
+      if (husk.sell.qtyKg) {
+        bits.push('sold ' + C.formatQuantity(husk.sell.qtyKg) + ' kg for ' +
+          formatMoney(husk.sell.paise) + ' at about ' +
+          C.formatRate(husk.sell.avgRatePaise) + '/kg');
+      }
+      var sentence = bits.join(', ');
+      sentence += '. The husk trade kept ' + formatMoney(husk.netPaise, { showPlus: true });
+      if (husk.spreadPaise !== null) {
+        sentence += ', a spread of ' + C.formatRate(husk.spreadPaise) + '/kg between buying and selling';
+      }
+      sentence += '.';
+      if (husk.qtyBalance > 0) {
+        sentence += ' ' + C.formatQuantity(husk.qtyBalance) +
+          ' kg more was bought than sold, so it is still in stock.';
+      } else if (husk.qtyBalance < 0) {
+        sentence += ' ' + C.formatQuantity(Math.abs(husk.qtyBalance)) +
+          ' kg more was sold than bought, so it came from stock held from an earlier month.';
+      }
+      $('#husk-note').textContent = sentence;
+      return;
+    }
+    $('#husk-note').textContent = bits.join(' ');
+  }
+
   /** Preview of whichever line report is selected for sharing. */
   function renderLinePreview(data) {
     var host = $('#line-preview');
@@ -2418,6 +2593,36 @@ var APP_BUILD = 'v9 - 2026-12-02';
           formatMoney(line.net, { showPlus: true })));
         host.appendChild(row);
       });
+      return;
+    }
+
+    if (state.linePick === 'huskdetail') {
+      var husk = huskOf(linesRange());
+      head.appendChild(el('span', 'export-preview-label', 'Husk detail \u00B7 ' + husk.label));
+      head.appendChild(el('span', 'export-preview-days',
+        husk.dayCount + (husk.dayCount === 1 ? ' day' : ' days')));
+      host.appendChild(head);
+
+      if (husk.isEmpty) {
+        host.appendChild(el('p', 'empty-note', 'No husk bought or sold this month.'));
+        $('#btn-line-pdf').disabled = true;
+        return;
+      }
+      $('#btn-line-pdf').disabled = false;
+
+      var hg = el('dl', 'export-figures');
+      [
+        ['Bought', formatMoney(husk.buy.paise), 'is-out'],
+        ['Sold', formatMoney(husk.sell.paise), 'is-in'],
+        ['Kept', formatMoney(husk.netPaise, { showPlus: true }),
+          husk.netPaise < 0 ? 'is-out' : 'is-in']
+      ].forEach(function (r) {
+        var wrap = el('div', 'export-figure ' + r[2]);
+        wrap.appendChild(el('dt', null, r[0]));
+        wrap.appendChild(el('dd', null, r[1]));
+        hg.appendChild(wrap);
+      });
+      host.appendChild(hg);
       return;
     }
 
@@ -2724,6 +2929,19 @@ var APP_BUILD = 'v9 - 2026-12-02';
       });
     }
 
+    if (lineKey === 'huskdetail') {
+      var husk = C.huskDetail(state.entries, range.from, range.to);
+      return {
+        bytes: root0().RiceMillPdf.buildHuskReport({
+          millName: mill,
+          period: { label: husk.label, from: range.from, to: range.to },
+          husk: husk,
+          generatedAt: prettyDate(C.todayIso())
+        }),
+        label: 'Husk - ' + husk.label
+      };
+    }
+
     if (lineKey === 'all') {
       // a comparison sheet: each line as a summary block, then the total
       var rows = data.lines.map(function (line) {
@@ -2809,7 +3027,13 @@ var APP_BUILD = 'v9 - 2026-12-02';
     var range = linesRange();
     var data = C.lineReports(state.entries, range.from, range.to);
 
-    if (data.total.count === 0) {
+    if (state.linePick === 'huskdetail') {
+      var huskCheck = huskOf(range);
+      if (huskCheck.isEmpty) {
+        toast('No husk bought or sold in ' + huskCheck.label, true);
+        return;
+      }
+    } else if (data.total.count === 0) {
       toast('Nothing recorded in ' + data.label, true);
       return;
     }
@@ -2995,6 +3219,7 @@ var APP_BUILD = 'v9 - 2026-12-02';
         sharePdf: sharePdf,
         filterEntries: filterEntries,
         buildLinePdf: buildLinePdf,
+        huskOf: huskOf,
         linesRange: linesRange
       };
     }

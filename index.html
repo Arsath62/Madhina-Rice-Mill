@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 
@@ -287,6 +287,30 @@
       <div id="recon-body"><!-- built by app.js --></div>
     </section>
 
+    <!-- the husk trade in full: bought vs sold, never netted -->
+    <section class="card" aria-labelledby="husk-heading">
+      <div class="card-head">
+        <h2 id="husk-heading">Husk &mdash; bought vs sold</h2>
+        <span class="pill" id="husk-pill">&nbsp;</span>
+      </div>
+      <p class="card-hint">
+        Buying and selling are kept apart on purpose. Buying cheap and selling
+        dear are different wins, and a single net figure hides both.
+      </p>
+
+      <div class="husk-cards" id="husk-cards"></div>
+
+      <div class="husk-table-wrap">
+        <table class="husk-table" id="husk-table">
+          <caption class="sr-only">Husk bought and sold, day by day</caption>
+          <thead id="husk-head"></thead>
+          <tbody id="husk-body"></tbody>
+          <tfoot id="husk-foot"></tfoot>
+        </table>
+      </div>
+      <p class="recon-note" id="husk-note"></p>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <h2>Share a line report</h2>
@@ -297,6 +321,7 @@
       <div class="filter-row" id="line-pick">
         <button type="button" class="filter-chip is-active" data-line="rice">Rice</button>
         <button type="button" class="filter-chip" data-line="husk">Husk</button>
+        <button type="button" class="filter-chip" data-line="huskdetail">Husk detail</button>
         <button type="button" class="filter-chip" data-line="cake">Oil cake</button>
         <button type="button" class="filter-chip" data-line="all">All three</button>
       </div>
@@ -606,8 +631,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=9"></script>
-<script src="pdf.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="calc.js?v=10"></script>
+<script src="pdf.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

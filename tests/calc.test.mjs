@@ -527,13 +527,14 @@ const lineEntries = [
 test('each line reports only its own record types', () => {
   const rice = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
   assert.equal(rice.moneyIn, R(46000), 'rice sales only');
-  assert.equal(rice.moneyOut, R(200), 'husk bought belongs to rice');
-  assert.equal(rice.net, R(45800));
+  assert.equal(rice.moneyOut, 0, 'rice is the milling side alone');
+  assert.equal(rice.net, R(46000));
 
+  // buying AND selling husk both belong to the husk trade
   const husk = calc.lineReport(lineEntries, 'husk', '2026-12-01', '2026-12-31');
   assert.equal(husk.moneyIn, R(400));
-  assert.equal(husk.moneyOut, 0);
-  assert.equal(husk.net, R(400));
+  assert.equal(husk.moneyOut, R(200), 'the husk purchase is a husk cost');
+  assert.equal(husk.net, R(200));
 
   const cake = calc.lineReport(lineEntries, 'cake', '2026-12-01', '2026-12-31');
   assert.equal(cake.moneyIn, R(300));
@@ -551,9 +552,9 @@ test('a line never includes another line\'s money', () => {
   });
   assert.equal(new Set(ids).size, 3);
   // every in-range record belongs to exactly one line:
-  // rice = 2 sales + husk-buy, husk = 1 delivery, cake = 1 delivery
-  assert.equal(rice.count, 3);
-  assert.equal(husk.count, 1);
+  // rice = 2 sales, husk = 1 sale + 1 purchase, cake = 1 delivery
+  assert.equal(rice.count, 2);
+  assert.equal(husk.count, 2);
   assert.equal(cake.count, 1);
   assert.equal(rice.count + husk.count + cake.count, 5,
     'no record may be counted twice or dropped');
@@ -571,9 +572,10 @@ test('the three lines plus expenses equal the overall P&L, exactly', () => {
   // lines keep their money, then shared expenses come off
   assert.equal(all.total.net - all.expenses, all.overall.net);
 
-  assert.equal(all.total.net, R(45800) + R(400) + R(300));
+  // rice 46,000 kept, husk 400 - 200, cake 300
+  assert.equal(all.total.net, R(46000) + R(200) + R(300));
   assert.equal(all.expenses, R(670));
-  assert.equal(all.overall.net, R(45830));
+  assert.equal(all.overall.net, R(46000) + R(200) + R(300) - R(670));
 });
 
 test('the date range is honoured per line', () => {
@@ -603,8 +605,13 @@ test('a line reports the quantity it moved and the rate it got', () => {
   assert.equal(husk.quantity.huskSellQty, 80);
   assert.equal(husk.ratePerKg, R(400) / 80, 'rate per kg from money over quantity');
 
-  const rice = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
-  assert.equal(rice.quantity.huskBuyQty, 50);
+  // the husk purchase is a husk quantity now
+  const rice2 = calc.lineReport(lineEntries, 'rice', '2026-12-01', '2026-12-31');
+  assert.equal(rice2.quantity.huskBuyQty, 0);
+
+  const husk2 = calc.lineReport(lineEntries, 'husk', '2026-12-01', '2026-12-31');
+  assert.equal(husk2.quantity.huskBuyQty, 50);
+  assert.equal(husk2.quantity.huskSellQty, 80);
 });
 
 test('the reconciliation keeps adding up when a line runs at a loss', () => {
@@ -614,7 +621,10 @@ test('the reconciliation keeps adding up when a line runs at a loss', () => {
     { date: '2026-12-02', type: 'expense', paise: R(50), expenseType: 'Travel' }
   ];
   const all = calc.lineReports(entries, '2026-12-01', '2026-12-31');
-  assert.equal(all.lines[0].net, R(-800));
+
+  // bought 900 of husk and sold none: the husk line is down 900
+  assert.equal(all.lines[0].net, R(100), 'rice only kept its sales');
+  assert.equal(all.lines[1].net, R(-900), 'husk line carries the loss');
   assert.equal(all.balanced, true);
   assert.equal(all.total.net - all.expenses, all.overall.net);
 });
@@ -630,4 +640,123 @@ test('lines always sum to the overall figures for any range', () => {
     assert.equal(all.total.net - all.expenses, all.overall.net,
       'net identity broke on ' + d);
   }
+});
+
+/* ------------------------------------------------------------------
+ * Husk: buying and selling judged separately, and never netted
+ * ------------------------------------------------------------------ */
+
+const huskEntries = [
+  { date: '2026-12-01', type: 'husk-sell', paise: R(350), qtyKg: 70, ratePaise: R(5) },
+  { date: '2026-12-01', type: 'husk-buy', paise: R(160), qtyKg: 40, ratePaise: R(4) },
+  { date: '2026-12-02', type: 'husk-sell', paise: R(400), qtyKg: 80, ratePaise: R(5) },
+  { date: '2026-12-02', type: 'husk-buy', paise: R(240), qtyKg: 60, ratePaise: R(4) },
+  { date: '2026-12-02', type: 'sale', paise: R(25000) }
+];
+
+test('husk-buy belongs to the Husk line, not Rice', () => {
+  const reports = calc.lineReports(huskEntries, '2026-12-01', '2026-12-31');
+  const rice = reports.lines[0];
+  const husk = reports.lines[1];
+
+  assert.equal(rice.moneyIn, R(25000));
+  assert.equal(rice.moneyOut, 0, 'rice no longer carries the husk purchase');
+
+  assert.equal(husk.moneyIn, R(750), 'both husk sales');
+  assert.equal(husk.moneyOut, R(400), 'both husk purchases');
+  assert.equal(husk.net, R(350));
+});
+
+test('moving husk-buy to Husk keeps the report reconciled', () => {
+  const reports = calc.lineReports(huskEntries, '2026-12-01', '2026-12-31');
+  assert.equal(reports.balanced, true);
+  assert.equal(reports.total.net - reports.expenses, reports.overall.net);
+  assert.equal(reports.total.moneyOut, R(400), 'the husk purchase is counted once');
+});
+
+test('husk detail separates buying from selling', () => {
+  const h = calc.huskDetail(huskEntries, '2026-12-01', '2026-12-31');
+
+  assert.equal(h.buy.paise, R(400));
+  assert.equal(h.buy.qtyKg, 100);
+  assert.equal(h.buy.avgRatePaise, R(4));
+
+  assert.equal(h.sell.paise, R(750));
+  assert.equal(h.sell.qtyKg, 150);
+  assert.equal(h.sell.avgRatePaise, R(5));
+
+  // never netted: both sides keep their own quantity and rate
+  assert.notEqual(h.buy.qtyKg, h.sell.qtyKg);
+  assert.equal(h.net, R(350));
+});
+
+test('husk detail reports the spread between buying and selling rate', () => {
+  const h = calc.huskDetail(huskEntries, '2026-12-01', '2026-12-31');
+  assert.equal(h.spreadPaise, R(1), 'sold at 5, bought at 4');
+  assert.equal(h.margin, (350 / 750) * 100);
+});
+
+test('the average rate is money over kilos, not an average of rates', () => {
+  // one big cheap load and one tiny dear load: the average of the two recorded
+  // rates would say 5.50, but the truth is what was actually paid per kg
+  const entries = [
+    { date: '2026-12-01', type: 'husk-buy', paise: R(1000), qtyKg: 100, ratePaise: R(10) },
+    { date: '2026-12-01', type: 'husk-buy', paise: R(100), qtyKg: 1, ratePaise: R(100) }
+  ];
+  const h = calc.huskDetail(entries, '2026-12-01', '2026-12-31');
+  assert.equal(h.buy.qtyKg, 101);
+  assert.equal(h.buy.avgRatePaise, Math.round(R(1100) / 101));
+  assert.notEqual(h.buy.avgRatePaise, R(55), 'must not average the rates themselves');
+});
+
+test('husk detail tracks the day-by-day balance in kg', () => {
+  const h = calc.huskDetail(huskEntries, '2026-12-01', '2026-12-31');
+  assert.equal(h.days.length, 2);
+
+  // newest day first
+  assert.equal(h.days[0].date, '2026-12-02');
+  assert.equal(h.days[0].buyQty, 60);
+  assert.equal(h.days[0].sellQty, 80);
+  assert.equal(h.days[0].netPaise, R(160));
+
+  // 150 kg sold against 100 kg bought, so 50 kg came out of stock
+  assert.equal(h.sell.qtyKg, 150);
+  assert.equal(h.buy.qtyKg, 100);
+  assert.equal(h.qtyBalance, 50, 'sell minus buy, in kg');
+});
+
+test('husk detail is empty rather than broken when there is no husk', () => {
+  const h = calc.huskDetail(
+    [{ date: '2026-12-01', type: 'sale', paise: R(1000) }],
+    '2026-12-01', '2026-12-31');
+  assert.equal(h.isEmpty, true);
+  assert.equal(h.net, 0);
+  assert.equal(h.spreadPaise, null);
+  assert.equal(h.buy.avgRatePaise, null);
+  assert.deepEqual(h.days, []);
+});
+
+test('a husk loss is reported as a loss, not as zero', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'husk-sell', paise: R(200), qtyKg: 50, ratePaise: R(4) },
+    { date: '2026-12-01', type: 'husk-buy', paise: R(300), qtyKg: 50, ratePaise: R(6) }
+  ];
+  const h = calc.huskDetail(entries, '2026-12-01', '2026-12-31');
+  assert.equal(h.net, R(-100));
+  assert.ok(h.spreadPaise < 0, 'sold cheaper than bought');
+  assert.equal(h.margin, (R(-100) / R(200)) * 100);
+});
+
+test('husk entries without a quantity still count their money', () => {
+  const entries = [
+    { date: '2026-12-01', type: 'husk-buy', paise: R(500) },
+    { date: '2026-12-01', type: 'husk-sell', paise: R(700), qtyKg: 100 }
+  ];
+  const h = calc.huskDetail(entries, '2026-12-01', '2026-12-31');
+  assert.equal(h.buy.paise, R(500));
+  assert.equal(h.buy.qtyKg, 0, 'no quantity recorded');
+  assert.equal(h.buy.recordsWithNoQuantity, 1);
+  assert.equal(h.buy.avgRatePaise, null, 'cannot divide by zero kilos');
+  assert.equal(h.net, R(200));
+  assert.equal(h.spreadPaise, null, 'no buy rate to compare');
 });
