@@ -1441,6 +1441,144 @@ check('an empty husk month says so', () => {
   assert.ok(/No husk bought or sold/.test(d.querySelector('#husk-note').textContent));
 });
 
+check('the husk section states buying rate, selling rate and profit per kilo', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  // 100 kg bought at 2.40, 100 kg sold at 4.00 -> 1.60 profit per kilo
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const strip = d.querySelector('#husk-profit');
+  assert.ok(strip, 'the profit strip must exist');
+  assert.equal(strip.hidden, false, 'visible whenever husk moved');
+
+  const labels = Array.from(strip.querySelectorAll('.husk-profit-label'))
+    .map((n) => n.textContent);
+  assert.deepEqual(labels,
+    ['Buying rate', 'Selling rate', 'Profit per 1 kg', 'On 100 kg sold']);
+
+  const values = Array.from(strip.querySelectorAll('.husk-profit-value'))
+    .map((n) => n.textContent);
+  assert.ok(/2\.40/.test(values[0]), 'buying rate: ' + values[0]);
+  assert.ok(/4\.00/.test(values[1]), 'selling rate: ' + values[1]);
+  assert.ok(/1\.60/.test(values[2]), 'profit per kilo: ' + values[2]);
+  assert.ok(/160\.00/.test(values[3]), 'profit on the sold kilos: ' + values[3]);
+});
+
+check('the profit strip stays hidden when no husk moved', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 5000, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#husk-profit').hidden, true);
+});
+
+check('the statement shows the profit and loss calculation', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'expense', 420, today, { expenseType: 'Electricity' });
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="statement"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const box = d.querySelector('#doc-calc');
+  assert.ok(box, 'the calculation block must exist');
+  const text = box.textContent;
+
+  assert.ok(/Profit & Loss calculation/.test(text), text);
+  assert.ok(/Money in \(revenue\)/.test(text), text);
+  assert.ok(/Money out \(costs\)/.test(text), text);
+  assert.ok(/Net profit/.test(text), text);
+
+  // revenue 25,000 + 400, costs 240 + 420, net the difference
+  assert.ok(/25,400\.00/.test(text), 'money in: ' + text);
+  assert.ok(/660\.00/.test(text), 'money out: ' + text);
+  assert.ok(/24,740\.00/.test(text), 'net profit: ' + text);
+
+  // the husk trade's own per-kilo profit rides along
+  assert.ok(/Husk trade/.test(text), text);
+  assert.ok(/1\.60/.test(text), 'profit per kilo: ' + text);
+
+  // the footer says when the sheet was produced
+  assert.ok(/Generated/.test(d.querySelector('#doc-generated').textContent));
+});
+
+check('the husk line card states its per-kilo profit', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const huskCard = Array.from(d.querySelectorAll('.line-card'))[1];
+  const profit = huskCard.querySelector('.line-profit');
+  assert.ok(profit, 'the husk card must state its profit');
+  assert.ok(/1\.60/.test(profit.textContent), profit.textContent);
+  assert.ok(/160\.00/.test(profit.textContent), profit.textContent);
+});
+
+check('the shared report carries the profit and loss calculation', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const built = w.RiceMillDebug.buildPdfFor({ from: today, to: today });
+  const text = Buffer.from(built.bytes).toString('latin1');
+
+  assert.ok(text.indexOf('Profit & Loss calculation') !== -1,
+    'the PDF must show how the profit was calculated');
+  // parentheses are escaped in the PDF content stream
+  assert.ok(text.indexOf('Money in \\(revenue\\)') !== -1);
+  assert.ok(text.indexOf('Net profit') !== -1);
+  assert.ok(text.indexOf('Husk trade - buying and selling') !== -1);
+  assert.ok(text.indexOf('Profit per 1 kg') !== -1);
+  assert.ok(text.indexOf('1.60 /kg') !== -1, 'the per-kilo profit must be printed');
+});
+
+check('the husk detail PDF shows the profit kilo by kilo', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const built = w.RiceMillDebug.buildLinePdf('huskdetail');
+  const text = Buffer.from(built.bytes).toString('latin1');
+
+  assert.ok(text.indexOf('Profit calculation') !== -1);
+  assert.ok(text.indexOf('Buying rate') !== -1);
+  assert.ok(text.indexOf('Selling rate') !== -1);
+  assert.ok(text.indexOf('Profit per 1 kg') !== -1);
+  assert.ok(text.indexOf('On 100 kg sold') !== -1);
+  assert.ok(text.indexOf('160.00') !== -1, 'the profit on the sold kilos');
+});
+
 console.log('\n--- Share a PDF ---');
 
 check('the Share screen previews the dates before anything is built', () => {

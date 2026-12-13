@@ -873,6 +873,19 @@
       ? sell.avgRatePaise - buy.avgRatePaise
       : null;
 
+    // The profit the trade actually earned, in two readable pieces:
+    //   profit per 1 kg  = selling rate - buying rate
+    //   profit on sold   = money received - what those kilos cost to buy
+    // Both need a buy rate and a sold quantity; otherwise there is no
+    // honest per-kilo figure to print.
+    var profitPerKgPaise = spreadPaise;
+    var cogsPaise = null;
+    var profitOnSoldPaise = null;
+    if (profitPerKgPaise !== null && sell.qtyKg > 0) {
+      cogsPaise = Math.round(sell.qtyKg * buy.avgRatePaise);
+      profitOnSoldPaise = sell.paise - cogsPaise;
+    }
+
     var dayMap = {};
     function addDay(rows, field) {
       for (var k = 0; k < rows.length; k++) {
@@ -917,6 +930,10 @@
       net: sell.paise - buy.paise,
       margin: sell.paise > 0 ? ((sell.paise - buy.paise) / sell.paise) * 100 : null,
       spreadPaise: spreadPaise,
+      // what one kilo earned, and what the sold kilos earned in total
+      profitPerKgPaise: profitPerKgPaise,
+      cogsPaise: cogsPaise,
+      profitOnSoldPaise: profitOnSoldPaise,
       qtyBalance: Math.round((sell.qtyKg - buy.qtyKg) * 1000) / 1000,
       days: days,
       dayCount: days.length,

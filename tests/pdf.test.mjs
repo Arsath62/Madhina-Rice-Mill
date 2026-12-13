@@ -219,6 +219,71 @@ test('non-ASCII text cannot corrupt the byte stream', () => {
   assert.equal(text.indexOf('\u20b9'), -1);
 });
 
+test('buildReport states the profit and loss calculation', () => {
+  const data = sampleReport();
+  data.husk = {
+    isEmpty: false,
+    buy: { avgRatePaise: R(4) },
+    sell: { avgRatePaise: R(5), qtyKg: 150 },
+    profitPerKgPaise: R(1),
+    profitOnSoldPaise: R(150),
+    netPaise: R(350)
+  };
+  data.daysWorked = 2;
+  data.avgNet = R(13950);
+  const bytes = pdf.buildReport(data);
+  const text = Buffer.from(bytes).toString('latin1');
+
+  assert.ok(text.indexOf('Profit & Loss calculation') !== -1);
+  // parentheses are escaped in the content stream
+  assert.ok(text.indexOf('Money in \\(revenue\\)') !== -1);
+  assert.ok(text.indexOf('Money out \\(costs\\)') !== -1);
+  assert.ok(text.indexOf('Net profit') !== -1);
+  assert.ok(text.indexOf('Margin 97.6%') !== -1, 'the margin belongs in the calc');
+  assert.ok(text.indexOf('per working day') !== -1);
+  assert.ok(text.indexOf('Husk trade - buying and selling') !== -1);
+  assert.ok(text.indexOf('Profit per 1 kg') !== -1);
+  assert.ok(text.indexOf('1.00 /kg') !== -1);
+  assert.ok(text.indexOf('On 150 kg sold') !== -1);
+  assert.ok(text.indexOf('150.00') !== -1);
+});
+
+test('buildHuskReport states the profit kilo by kilo', () => {
+  const husk = {
+    isEmpty: false,
+    buy: { avgRatePaise: R(4), paise: R(400), qtyKg: 100 },
+    sell: { avgRatePaise: R(5), paise: R(750), qtyKg: 150 },
+    profitPerKgPaise: R(1),
+    profitOnSoldPaise: R(150),
+    netPaise: R(350),
+    spreadPaise: R(1),
+    qtyBalance: 50,
+    days: [{
+      date: '2026-12-01', dateShort: 'Tue, 01 Dec',
+      buyPaise: R(400), buyQty: 100,
+      sellPaise: R(750), sellQty: 150, netPaise: R(350)
+    }]
+  };
+  const bytes = pdf.buildHuskReport({
+    millName: 'Madhina Rice Mill',
+    period: { label: 'December 2026', from: '2026-12-01', to: '2026-12-31' },
+    husk,
+    generatedAt: '01/12/2026'
+  });
+  const text = Buffer.from(bytes).toString('latin1');
+
+  assert.ok(text.indexOf('Profit calculation') !== -1);
+  assert.ok(text.indexOf('Buying rate') !== -1);
+  assert.ok(text.indexOf('4.00 /kg') !== -1, 'the buying rate');
+  assert.ok(text.indexOf('Selling rate') !== -1);
+  assert.ok(text.indexOf('5.00 /kg') !== -1, 'the selling rate');
+  assert.ok(text.indexOf('Profit per 1 kg') !== -1);
+  assert.ok(text.indexOf('1.00 /kg') !== -1, 'the profit for one kilo');
+  assert.ok(text.indexOf('On 150 kg sold') !== -1);
+  assert.ok(text.indexOf('150.00') !== -1, 'the profit for the sold kilos');
+  assert.ok(text.indexOf('Each kilo sold earned') !== -1, 'the plain reading');
+});
+
 test('brackets in text are escaped so the content stream stays valid', () => {
   const data = sampleReport();
   data.millName = 'Mill (Main)';

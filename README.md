@@ -129,6 +129,11 @@ That last figure is the same net the Records and Sheet tabs report. The
 reconciliation is shown on screen with an **"adds up"** badge, and a test asserts
 the identity holds for every date range, including when a line runs at a loss.
 
+The Sheet tab shows the calculation itself - money in, money out, the net they
+leave, the margin, the average per working day - and states the husk trade's
+per-kilo profit alongside it. The same block is printed in the shared PDF, so
+the paper and the screen always agree.
+
 - **Compare** view: each line's money in, money out and what it kept, with bars
 - **Share of profit** view: which line is carrying the month, as a percentage
 - quantify: kg moved and the rate achieved per kg, where relevant
@@ -162,6 +167,24 @@ is still in stock, more sold than bought means it came out of stock.
 
 The same table is available as its own one-page PDF, **"Husk - bought and
 sold"**, from the husk share button and from the report picker.
+
+### 4c. The profit, kilo by kilo
+
+The husk panel states the trade the way a trader runs it - buying rate,
+selling rate, and what each kilo earned:
+
+```
+Buying rate    4.00 /kg
+Selling rate   5.00 /kg
+Profit per 1 kg   1.00 /kg
+On 150 kg sold   150.00
+```
+
+The profit for one kilo is simply the selling rate minus the buying rate.
+The profit for the sold kilos is what was received minus what those kilos
+cost at the buying rate - never an average of the rates typed in. Both
+figures appear on the Lines screen, in the statement's profit and loss
+calculation, and in every PDF that carries the husk trade.
 
 ### 5. Share - a PDF over any dates
 
@@ -328,7 +351,7 @@ Two things prevent that:
 
 1. The service worker serves **the page itself network-first**, so a new
    `index.html` is picked up as soon as there is signal, with the cached copy
-   used only when offline. Asset URLs carry a version (`app.js?v=10`) and the
+   used only when offline. Asset URLs carry a version (`app.js?v=11`) and the
    cache name is bumped on every release, so a new release cannot be served
    from an old cache.
 2. **Data -> Check for a new version** unregisters the service worker, clears

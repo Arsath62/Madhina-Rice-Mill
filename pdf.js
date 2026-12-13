@@ -498,6 +498,73 @@
 
     y -= 42 + 22;
 
+    // ---------- the calculation behind the net ----------
+    page.text('Profit & Loss calculation', LEFT, y,
+      { size: 9, bold: true, color: COLOR.ink });
+    y -= 13;
+
+    [
+      ['Money in (revenue)', rupee(p.revenue.total), COLOR.green, ''],
+      // plain ASCII hyphen: the PDF's WinAnsi encoding has no U+2212
+      ['Money out (costs)', rupee(p.costs.total), COLOR.red, '- '],
+      ['Net profit', rupee(p.net),
+        p.net < 0 ? COLOR.red : COLOR.green, '= ']
+    ].forEach(function (r) {
+      page.text(r[0], LEFT + 4, y, { size: 8.5, color: COLOR.body });
+      page.textRight(r[3] + r[1], LEFT + W * 0.52, y,
+        { size: 8.5, bold: r[0] === 'Net profit', color: r[2] });
+      y -= 12;
+    });
+
+    var calcBits = [];
+    if (typeof p.margin === 'number') {
+      calcBits.push('Margin ' + p.margin.toFixed(1) + '%');
+    }
+    if (data.daysWorked) {
+      calcBits.push(rupee(data.avgNet || 0) + ' per working day');
+    }
+    if (p.count) calcBits.push(p.count + ' records');
+    if (calcBits.length) {
+      page.text(calcBits.join('   \u00B7   '), LEFT + 4, y,
+        { size: 7.5, color: COLOR.muted });
+      y -= 13;
+    }
+
+    // ---------- the husk trade, when there is one ----------
+    if (data.husk && !data.husk.isEmpty) {
+      var hk = data.husk;
+      page.text('Husk trade - buying and selling', LEFT, y,
+        { size: 9, bold: true, color: COLOR.ink });
+      y -= 13;
+
+      [
+        ['Buying rate',
+          hk.buy.avgRatePaise !== null ? rupee(hk.buy.avgRatePaise) + ' /kg' : '-',
+          COLOR.body, false],
+        ['Selling rate',
+          hk.sell.avgRatePaise !== null ? rupee(hk.sell.avgRatePaise) + ' /kg' : '-',
+          COLOR.body, false],
+        ['Profit per 1 kg',
+          hk.profitPerKgPaise !== null ? rupee(hk.profitPerKgPaise) + ' /kg' : '-',
+          hk.profitPerKgPaise !== null && hk.profitPerKgPaise < 0
+            ? COLOR.red : COLOR.green, true],
+        ['On ' + (hk.sell.qtyKg ? qty(hk.sell.qtyKg) : '0') + ' kg sold',
+          hk.profitOnSoldPaise !== null ? rupee(hk.profitOnSoldPaise) : '-',
+          hk.profitOnSoldPaise !== null && hk.profitOnSoldPaise < 0
+            ? COLOR.red : COLOR.green, true],
+        ['Money kept in the period', rupee(hk.netPaise),
+          hk.netPaise < 0 ? COLOR.red : COLOR.green, true]
+      ].forEach(function (r) {
+        page.text(r[0], LEFT + 4, y, { size: 8.5, color: COLOR.body });
+        page.textRight(r[1], LEFT + W * 0.55, y,
+          { size: 8.5, bold: r[3], color: r[2] });
+        y -= 12;
+      });
+      y -= 4;
+    }
+
+    y -= 4;
+
     // Table heading
     page.text('Day by day', LEFT, y, { size: 9, bold: true, color: COLOR.ink });
     page.textRight('Amount (Rs.)', RIGHT, y, { size: 7, color: COLOR.muted });
@@ -515,15 +582,21 @@
       y -= 20;
     }
 
+    // A fresh page always carries the report's identity line, so a page
+    // separated from the stack still says what it belongs to.
+    function newPage() {
+      page = doc.addPage();
+      y = doc.pageH - M.top;
+      page.text(data.millName + ' - ' + data.title, LEFT, y,
+        { size: 8, bold: true, color: COLOR.muted });
+      page.textRight(data.period.label, RIGHT, y, { size: 8, color: COLOR.muted });
+      y -= 16;
+      return page;
+    }
+
     rows.forEach(function (row) {
       if (y < FOOTER_ZONE + 24) {
-        page = doc.addPage();
-        y = doc.pageH - M.top;
-        // Keep the table identity on continuation pages.
-        page.text(data.millName + ' - ' + data.title, LEFT, y,
-          { size: 8, bold: true, color: COLOR.muted });
-        page.textRight(data.period.label, RIGHT, y, { size: 8, color: COLOR.muted });
-        y -= 16;
+        newPage();
         y = drawTableHeader(page, y);
       }
 
@@ -538,8 +611,7 @@
 
     // ---------- totals ----------
     if (y < FOOTER_ZONE + 30) {
-      page = doc.addPage();
-      y = doc.pageH - M.top;
+      newPage();
       y = drawTableHeader(page, y);
     }
     page.line(LEFT, y + 8, RIGHT, y + 8, { color: COLOR.green, width: 1 });
@@ -565,8 +637,7 @@
 
     var needForBreakdown = 26 + qtyLines.length * 12 + 60;
     if (y < FOOTER_ZONE + needForBreakdown) {
-      page = doc.addPage();
-      y = doc.pageH - M.top;
+      newPage();
     }
 
     if (qtyLines.length) {
@@ -733,6 +804,34 @@
     });
     y -= 42 + 22;
 
+    // ---- the profit, kilo by kilo: buy rate, sell rate, profit per kg ----
+    page.text('Profit calculation', LEFT, y,
+      { size: 9, bold: true, color: COLOR.ink });
+    y -= 13;
+
+    [
+      ['Buying rate',
+        husk.buy.avgRatePaise !== null ? rupee(husk.buy.avgRatePaise) + ' /kg' : '-',
+        COLOR.body, false],
+      ['Selling rate',
+        husk.sell.avgRatePaise !== null ? rupee(husk.sell.avgRatePaise) + ' /kg' : '-',
+        COLOR.body, false],
+      ['Profit per 1 kg',
+        husk.profitPerKgPaise !== null ? rupee(husk.profitPerKgPaise) + ' /kg' : '-',
+        husk.profitPerKgPaise !== null && husk.profitPerKgPaise < 0
+          ? COLOR.red : COLOR.green, true],
+      ['On ' + (husk.sell.qtyKg ? qty(husk.sell.qtyKg) : '0') + ' kg sold',
+        husk.profitOnSoldPaise !== null ? rupee(husk.profitOnSoldPaise) : '-',
+        husk.profitOnSoldPaise !== null && husk.profitOnSoldPaise < 0
+          ? COLOR.red : COLOR.green, true]
+    ].forEach(function (r) {
+      page.text(r[0], LEFT + 4, y, { size: 8.5, color: COLOR.body });
+      page.textRight(r[1], LEFT + W * 0.55, y,
+        { size: 8.5, bold: r[3], color: r[2] });
+      y -= 12;
+    });
+    y -= 6;
+
     page.text('Day by day', LEFT, y, { size: 9, bold: true, color: COLOR.ink });
     page.textRight('Amount (Rs.)', RIGHT, y, { size: 7, color: COLOR.muted });
     y -= 14;
@@ -740,6 +839,17 @@
     y = drawHeader(page, y);
 
     var FOOTER_ZONE = M.bottom + 18;
+
+    // A fresh page always carries the report's identity line.
+    function newPage() {
+      page = doc.addPage();
+      y = doc.pageH - M.top;
+      page.text(data.millName + ' - husk', LEFT, y,
+        { size: 8, bold: true, color: COLOR.muted });
+      page.textRight(data.period.label, RIGHT, y, { size: 8, color: COLOR.muted });
+      y -= 16;
+      return page;
+    }
 
     if (!husk.days.length) {
       page.text('No husk bought or sold in this period.', LEFT + 4, y - 2,
@@ -749,12 +859,7 @@
 
     husk.days.forEach(function (d, i) {
       if (y < FOOTER_ZONE + 24) {
-        page = doc.addPage();
-        y = doc.pageH - M.top;
-        page.text(data.millName + ' - husk', LEFT, y,
-          { size: 8, bold: true, color: COLOR.muted });
-        page.textRight(data.period.label, RIGHT, y, { size: 8, color: COLOR.muted });
-        y -= 16;
+        newPage();
         y = drawHeader(page, y);
       }
       if (i % 2 === 1) page.rect(LEFT, y - 4, W, 15, { fill: '#f7faf8' });
@@ -773,8 +878,7 @@
     });
 
     if (y < FOOTER_ZONE + 30) {
-      page = doc.addPage();
-      y = doc.pageH - M.top;
+      newPage();
       y = drawHeader(page, y);
     }
     page.line(LEFT, y + 8, RIGHT, y + 8, { color: COLOR.green, width: 1 });
@@ -807,6 +911,11 @@
         lines.push('The buying rate and the selling rate differ by ' +
           rupee(husk.spreadPaise) + ' per kg.');
       }
+      if (husk.profitPerKgPaise !== null && husk.sell.qtyKg) {
+        lines.push('Each kilo sold earned ' + rupee(husk.profitPerKgPaise) +
+          ', so the ' + qty(husk.sell.qtyKg) + ' kg sold earned ' +
+          rupee(husk.profitOnSoldPaise) + '.');
+      }
       lines.push('The husk trade kept ' + rupee(husk.netPaise) + ' in this period.');
       if (husk.qtyBalance < 0) {
         lines.push(qty(Math.abs(husk.qtyBalance)) +
@@ -818,8 +927,7 @@
     }
 
     if (y < FOOTER_ZONE + 20 + lines.length * 12) {
-      page = doc.addPage();
-      y = doc.pageH - M.top;
+      newPage();
     }
 
     page.text('Summary', LEFT, y, { size: 9, bold: true, color: COLOR.ink });

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
 
@@ -300,6 +300,9 @@
 
       <div class="husk-cards" id="husk-cards"></div>
 
+      <!-- buying rate, selling rate, profit per kilo -->
+      <div class="husk-profit" id="husk-profit" hidden></div>
+
       <div class="husk-table-wrap">
         <table class="husk-table" id="husk-table">
           <caption class="sr-only">Husk bought and sold, day by day</caption>
@@ -437,6 +440,9 @@
 
       <div class="doc-summary" id="doc-summary"></div>
 
+      <!-- how the profit was arrived at -->
+      <div class="doc-calc" id="doc-calc"></div>
+
       <table class="doc-table" id="doc-day-table">
         <caption class="sr-only">Day by day records for the month</caption>
         <thead>
@@ -457,7 +463,10 @@
       <div class="doc-breakdown" id="doc-breakdown"></div>
 
       <footer class="doc-foot">
-        <p class="doc-note">All amounts in Indian Rupees. Records kept on a single device; figures are as entered.</p>
+        <div class="doc-foot-left">
+          <p class="doc-note">All amounts in Indian Rupees. Records kept on a single device; figures are as entered.</p>
+          <p class="doc-generated" id="doc-generated"></p>
+        </div>
         <p class="doc-sign">Signature: ______________________</p>
       </footer>
     </div>
@@ -631,8 +640,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=10"></script>
-<script src="pdf.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="calc.js?v=11"></script>
+<script src="pdf.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
