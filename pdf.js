@@ -628,6 +628,222 @@
     return doc.build();
   }
 
+  /* ==================================================================
+     The husk trade: buying and selling as separate columns
+     ================================================================== */
+
+  function buildHuskReport(data) {
+    var doc = new Doc({
+      title: 'Husk - bought and sold',
+      author: data.millName,
+      subject: data.period.label
+    });
+
+    var M = doc.margin;
+    var W = doc.contentWidth();
+    var LEFT = M.left;
+    var RIGHT = doc.pageW - M.right;
+    var husk = data.husk;
+
+    var COLS = [
+      { label: 'Date',       w: 74, align: 'left'  },
+      { label: 'Bought kg',  w: 62, align: 'right' },
+      { label: 'Buy rate',   w: 56, align: 'right' },
+      { label: 'Bought Rs',  w: 68, align: 'right' },
+      { label: 'Sold kg',    w: 62, align: 'right' },
+      { label: 'Sell rate',  w: 56, align: 'right' },
+      { label: 'Sold Rs',    w: 68, align: 'right' },
+      { label: 'Kept Rs',    w: 0,  align: 'right' }
+    ];
+    var fixed = 0;
+    COLS.forEach(function (c) { if (c.w) fixed += c.w; });
+    COLS[COLS.length - 1].w = W - fixed;
+
+    var xs = [];
+    var acc = LEFT;
+    COLS.forEach(function (c) {
+      xs.push({ left: acc, right: acc + c.w, w: c.w });
+      acc += c.w;
+    });
+
+    function drawHeader(page, y) {
+      page.rect(LEFT, y - 6, W, 18, { fill: COLOR.greenSoft });
+      page.line(LEFT, y - 6, RIGHT, y - 6, { color: COLOR.green, width: 1 });
+      page.line(LEFT, y + 12, RIGHT, y + 12, { color: COLOR.green, width: 1 });
+      COLS.forEach(function (c, i) {
+        var box = xs[i];
+        var opts = { size: 7.5, bold: true, color: COLOR.green };
+        if (c.align === 'right') page.textRight(c.label, box.right - 4, y, opts);
+        else page.text(c.label, box.left + 4, y, opts);
+      });
+      return y - 6 - 14;
+    }
+
+    function drawRow(page, y, cells, opts) {
+      var o = opts || {};
+      var bold = !!o.bold;
+      COLS.forEach(function (c, i) {
+        var box = xs[i];
+        var cellOpts = { size: 8.5, bold: bold, color: o.color || COLOR.body };
+        if (i === COLS.length - 1 && !bold && o.lastNegative) {
+          cellOpts.color = COLOR.red;
+          cellOpts.bold = true;
+        }
+        if (c.align === 'right') page.textRight(cells[i], box.right - 4, y, cellOpts);
+        else page.text(fit(cells[i], box.w - 8, 8.5, bold), box.left + 4, y, cellOpts);
+      });
+      return y - 14;
+    }
+
+    var page = doc.addPage();
+    var y = doc.pageH - M.top;
+
+    page.rect(LEFT, y - 30, W, 42, { fill: COLOR.green });
+    page.text(data.millName, LEFT + 12, y - 4, { size: 15, bold: true, color: COLOR.white });
+    page.text('Husk - bought and sold', LEFT + 12, y - 20, { size: 8.5, color: '#cfe3d6' });
+    page.textRight(data.period.label, RIGHT - 12, y - 4,
+      { size: 10, bold: true, color: COLOR.white });
+    page.textRight('Generated ' + (data.generatedAt || ''), RIGHT - 12, y - 20,
+      { size: 7.5, color: '#cfe3d6' });
+    y -= 30 + 24;
+
+    var gap = 10;
+    var boxW = (W - gap * 2) / 3;
+    var summary = [
+      { label: 'BOUGHT', value: rupee(husk.buy.paise),
+        hint: husk.buy.qtyKg ? qty(husk.buy.qtyKg) + ' kg at ' + rupee(husk.buy.avgRatePaise) + '/kg'
+                            : 'no quantity recorded',
+        color: COLOR.red },
+      { label: 'SOLD', value: rupee(husk.sell.paise),
+        hint: husk.sell.qtyKg ? qty(husk.sell.qtyKg) + ' kg at ' + rupee(husk.sell.avgRatePaise) + '/kg'
+                              : 'no quantity recorded',
+        color: COLOR.green },
+      { label: 'KEPT', value: rupee(husk.netPaise),
+        hint: husk.spreadPaise !== null ? 'spread ' + rupee(husk.spreadPaise) + '/kg' : 'no spread yet',
+        color: husk.netPaise < 0 ? COLOR.red : COLOR.green }
+    ];
+
+    summary.forEach(function (s, i) {
+      var bx = LEFT + i * (boxW + gap);
+      page.rect(bx, y - 42, boxW, 50, { color: COLOR.line, width: 0.6 });
+      page.text(s.label, bx + 8, y - 2, { size: 6.8, bold: true, color: COLOR.muted });
+      page.text(s.value, bx + 8, y - 18, { size: 12, bold: true, color: s.color });
+      page.text(fit(s.hint, boxW - 16, 6.8, false), bx + 8, y - 31,
+        { size: 6.8, color: COLOR.muted });
+    });
+    y -= 42 + 22;
+
+    page.text('Day by day', LEFT, y, { size: 9, bold: true, color: COLOR.ink });
+    page.textRight('Amount (Rs.)', RIGHT, y, { size: 7, color: COLOR.muted });
+    y -= 14;
+
+    y = drawHeader(page, y);
+
+    var FOOTER_ZONE = M.bottom + 18;
+
+    if (!husk.days.length) {
+      page.text('No husk bought or sold in this period.', LEFT + 4, y - 2,
+        { size: 8.5, color: COLOR.muted });
+      y -= 20;
+    }
+
+    husk.days.forEach(function (d, i) {
+      if (y < FOOTER_ZONE + 24) {
+        page = doc.addPage();
+        y = doc.pageH - M.top;
+        page.text(data.millName + ' - husk', LEFT, y,
+          { size: 8, bold: true, color: COLOR.muted });
+        page.textRight(data.period.label, RIGHT, y, { size: 8, color: COLOR.muted });
+        y -= 16;
+        y = drawHeader(page, y);
+      }
+      if (i % 2 === 1) page.rect(LEFT, y - 4, W, 15, { fill: '#f7faf8' });
+      page.line(LEFT, y - 5, RIGHT, y - 5, { color: COLOR.hair, width: 0.4 });
+
+      y = drawRow(page, y, [
+        d.dateShort || d.dateLabel,
+        d.buyQty ? qty(d.buyQty) : '0.000',
+        d.buyQty ? rupee(Math.round(d.buyPaise / d.buyQty)) : '-',
+        rupee(d.buyPaise),
+        d.sellQty ? qty(d.sellQty) : '0.000',
+        d.sellQty ? rupee(Math.round(d.sellPaise / d.sellQty)) : '-',
+        rupee(d.sellPaise),
+        rupee(d.netPaise)
+      ], { lastNegative: d.netPaise < 0 });
+    });
+
+    if (y < FOOTER_ZONE + 30) {
+      page = doc.addPage();
+      y = doc.pageH - M.top;
+      y = drawHeader(page, y);
+    }
+    page.line(LEFT, y + 8, RIGHT, y + 8, { color: COLOR.green, width: 1 });
+    page.rect(LEFT, y - 6, W, 18, { fill: COLOR.greenSoft });
+    y = drawRow(page, y, [
+      'TOTAL',
+      husk.buy.qtyKg ? qty(husk.buy.qtyKg) : '0.000',
+      husk.buy.avgRatePaise !== null ? rupee(husk.buy.avgRatePaise) : '-',
+      rupee(husk.buy.paise),
+      husk.sell.qtyKg ? qty(husk.sell.qtyKg) : '0.000',
+      husk.sell.avgRatePaise !== null ? rupee(husk.sell.avgRatePaise) : '-',
+      rupee(husk.sell.paise),
+      rupee(husk.netPaise)
+    ], { bold: true, color: COLOR.ink });
+    y -= 12;
+
+    var lines = [];
+    if (husk.isEmpty) {
+      lines.push('No husk was bought or sold in this period.');
+    } else {
+      if (husk.buy.qtyKg) {
+        lines.push('Bought ' + qty(husk.buy.qtyKg) + ' kg for ' + rupee(husk.buy.paise) +
+          ', an average of ' + rupee(husk.buy.avgRatePaise) + ' per kg.');
+      }
+      if (husk.sell.qtyKg) {
+        lines.push('Sold ' + qty(husk.sell.qtyKg) + ' kg for ' + rupee(husk.sell.paise) +
+          ', an average of ' + rupee(husk.sell.avgRatePaise) + ' per kg.');
+      }
+      if (husk.spreadPaise !== null) {
+        lines.push('The buying rate and the selling rate differ by ' +
+          rupee(husk.spreadPaise) + ' per kg.');
+      }
+      lines.push('The husk trade kept ' + rupee(husk.netPaise) + ' in this period.');
+      if (husk.qtyBalance < 0) {
+        lines.push(qty(Math.abs(husk.qtyBalance)) +
+          ' kg more was sold than bought, taken from stock held from an earlier period.');
+      } else if (husk.qtyBalance > 0) {
+        lines.push(qty(husk.qtyBalance) +
+          ' kg was bought and not yet sold, so it is still in stock.');
+      }
+    }
+
+    if (y < FOOTER_ZONE + 20 + lines.length * 12) {
+      page = doc.addPage();
+      y = doc.pageH - M.top;
+    }
+
+    page.text('Summary', LEFT, y, { size: 9, bold: true, color: COLOR.ink });
+    y -= 14;
+    lines.forEach(function (line) {
+      page.text(fit(line, W, 8.5, false), LEFT + 2, y, { size: 8.5, color: COLOR.body });
+      y -= 12;
+    });
+
+    var total = doc.pages.length;
+    doc.pages.forEach(function (pg, i) {
+      pg.line(LEFT, M.bottom + 12, RIGHT, M.bottom + 12,
+        { color: COLOR.hair, width: 0.5 });
+      pg.text(data.millName + '  |  husk bought and sold kept separate', LEFT, M.bottom,
+        { size: 6.8, color: COLOR.muted });
+      pg.textRight('Page ' + (i + 1) + ' of ' + total, RIGHT, M.bottom,
+        { size: 6.8, color: COLOR.muted });
+      pg.textCentre('Amounts in Indian Rupees', doc.pageW / 2, M.bottom,
+        { size: 6.8, color: COLOR.muted });
+    });
+
+    return doc.build();
+  }
+
   function qty(n) {
     var v = Math.round(n * 1000) / 1000;
     return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -635,6 +851,7 @@
 
   root.RiceMillPdf = {
     buildReport: buildReport,
+    buildHuskReport: buildHuskReport,
     // exposed for tests - these are where alignment bugs would hide
     textWidth: textWidth,
     fit: fit,

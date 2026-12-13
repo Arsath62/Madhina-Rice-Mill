@@ -1193,12 +1193,15 @@ check('the Lines screen shows a P&L for each of the three lines', () => {
   const names = cards.map((c) => c.querySelector('.line-name').textContent);
   assert.deepEqual(names, ['Rice', 'Husk', 'Oil cake']);
 
-  // rice carries the sales and the husk purchase
-  const rice = cards[0];
-  const riceText = rice.textContent;
+  // rice is the milling side alone - the husk purchase is not its cost
+  const riceText = cards[0].textContent;
   assert.ok(/25,000/.test(riceText), riceText);
-  assert.ok(/200\.00/.test(riceText), 'husk bought belongs to rice');
-  assert.ok(/24,800/.test(riceText), 'rice net should be 25,000 - 200');
+  assert.ok(!/200\.00/.test(riceText), 'the husk purchase must not sit on rice');
+
+  // the husk trade carries its own purchase and its own delivery
+  const huskText = cards[1].textContent;
+  assert.ok(/400\.00/.test(huskText), 'husk delivered: ' + huskText);
+  assert.ok(/200\.00/.test(huskText), 'husk bought: ' + huskText);
 });
 
 check('the lines reconcile to the same net the other tabs show', () => {
@@ -1309,6 +1312,133 @@ check('the lines month can be stepped', () => {
   assert.equal(d.querySelector('#lines-month').textContent,
     C.monthLabelLong(C.monthKeyOf(lastMonth)));
   assert.ok(/1,750/.test(d.querySelector('#lines-view').textContent));
+});
+
+check('the husk section shows bought and sold as separate figures', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  const yest = C.addDaysIso(today, -1);
+
+  // bought and sold on different days, different amounts
+  addTo(w, 'husk-buy', 240, C.addDaysIso(yest, 0));
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const cards = Array.from(d.querySelectorAll('.husk-card'));
+  assert.equal(cards.length, 3, 'bought, sold and kept');
+
+  const labels = cards.map((c) => c.querySelector('.husk-card-label').textContent);
+  assert.deepEqual(labels, ['Bought', 'Sold', 'Kept']);
+
+  // addTo enters 100 kg at a derived rate
+  assert.ok(/240/.test(cards[0].textContent), cards[0].textContent);
+  assert.ok(/400/.test(cards[1].textContent), cards[1].textContent);
+  assert.ok(/160/.test(cards[2].textContent), 'kept should be 400 - 240');
+});
+
+check('the husk table has buying and selling in their own columns', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'husk-buy', 240, today);
+  addTo(w, 'husk-sell', 400, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const headers = Array.from(d.querySelectorAll('#husk-head th'))
+    .map((th) => th.textContent);
+  assert.deepEqual(headers,
+    ['Date', 'Bought kg', 'Bought Rs', 'Buy rate',
+     'Sold kg', 'Sold Rs', 'Sell rate', 'Kept Rs']);
+
+  // one row per day, both directions filled in
+  const row = d.querySelector('#husk-body tr');
+  const cells = Array.from(row.children).map((c) => c.textContent);
+  assert.equal(cells.length, 8);
+  assert.ok(/240/.test(cells[2]), 'bought money: ' + cells[2]);
+  assert.ok(/400/.test(cells[5]), 'sold money: ' + cells[5]);
+
+  // the totals row sums each side, and never nets the quantities
+  const totals = Array.from(d.querySelectorAll('#husk-foot td')).map((c) => c.textContent);
+  assert.equal(totals[0], 'TOTAL');
+  assert.notEqual(totals[1], '200', 'bought and sold quantities must not be netted');
+  assert.ok(/160/.test(totals[7]), 'kept: ' + totals[7]);
+});
+
+check('husk-buy counts against the Husk line, not Rice', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  const today = C.todayIso();
+  addTo(w, 'sale', 25000, today);
+  addTo(w, 'husk-buy', 2000, today);
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const cards = Array.from(d.querySelectorAll('.line-card'));
+  const riceText = cards[0].textContent;
+  const huskText = cards[1].textContent;
+
+  assert.ok(/25,000/.test(riceText));
+  assert.ok(!/2,000/.test(riceText), 'rice must not carry the husk purchase');
+
+  assert.ok(/2,000/.test(huskText), 'the husk line carries it');
+  assert.ok(/2,000/.test(huskText.split('Kept')[0]) || /-/.test(huskText));
+
+  // and the report still reconciles
+  assert.equal(d.querySelector('#recon-pill').textContent, 'adds up');
+});
+
+check('the husk report explains itself in plain words', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'husk-buy', 240, C.todayIso());
+  addTo(w, 'husk-sell', 400, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  const note = d.querySelector('#husk-note').textContent;
+  assert.ok(/Bought/.test(note), note);
+  assert.ok(/sold/.test(note), note);
+  assert.ok(/kept/.test(note), note);
+});
+
+check('husk detail builds its own PDF with both directions', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'husk-buy', 240, C.todayIso());
+  addTo(w, 'husk-sell', 400, C.todayIso());
+
+  const built = w.RiceMillDebug.buildLinePdf('huskdetail');
+  assert.ok(built.bytes.length > 1200, built.bytes.length + ' bytes');
+
+  const text = Buffer.from(built.bytes).toString('latin1');
+  assert.ok(text.indexOf('Husk - bought and sold') !== -1);
+  assert.ok(text.indexOf('Bought kg') !== -1, 'the bought columns must be there');
+  assert.ok(text.indexOf('Sold kg') !== -1, 'the sold columns must be there');
+  assert.ok(text.indexOf('TOTAL') !== -1);
+});
+
+check('an empty husk month says so', () => {
+  const w = freshApp([]);
+  const C = w.RiceMillCalc;
+  addTo(w, 'sale', 5000, C.todayIso());
+
+  const d = w.document;
+  d.querySelector('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new w.Event('click', { bubbles: true }));
+
+  assert.equal(d.querySelector('#husk-pill').textContent, 'no husk yet');
+  assert.ok(/No husk bought or sold/.test(d.querySelector('#husk-note').textContent));
 });
 
 console.log('\n--- Share a PDF ---');

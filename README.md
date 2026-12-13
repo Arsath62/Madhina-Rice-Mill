@@ -108,17 +108,17 @@ Each gets its own profit and loss over a chosen month:
 
 | Line | Money in | Money out |
 |---|---|---|
-| **Rice** | paddy milled and sold | husk bought |
-| **Husk** | husk sold | - |
+| **Rice** | paddy milled and sold | - |
+| **Husk** | husk sold | husk bought |
 | **Oil cake** | oil cake sold | - |
 
-Husk bought sits with **Rice** on purpose: husk is a by-product of the same
-paddy, so buying it in is a cost of the rice business. That choice is what makes
-the three lines **add up exactly** to the overall P&L:
+The husk trade stands on its own: **buying husk and selling husk both belong to
+the Husk line**, so the husk figure is the husk business, not a cost loaded onto
+the rice business. The three lines still **add up exactly** to the overall P&L:
 
 ```
-Rice       in 46,000.00   out   200.00   kept 45,800.00
-Husk       in    750.00   out     0.00   kept    750.00
+Rice       in 46,000.00   out     0.00   kept 46,000.00
+Husk       in    750.00   out   200.00   kept    550.00
 Oil cake   in    300.00   out     0.00   kept    300.00
 -------------------------------------------- kept 46,850.00
 Expenses (shared)         out   670.00        -    670.00
@@ -134,6 +134,34 @@ the identity holds for every date range, including when a line runs at a loss.
 - quantify: kg moved and the rate achieved per kg, where relevant
 - a line with no records says so, rather than showing misleading zeroes
 - **share a PDF per line**, or a one-page comparison of all three
+
+### 4b. Husk - bought against sold, side by side
+
+Husk is the one line that moves in both directions every day, so it gets its own
+detail panel, with nothing netted away:
+
+```
+Bought       400.00    100 kg    at  4.00 /kg
+Sold         750.00    150 kg    at  5.00 /kg
+Kept         350.00    margin 46.7%   bought for 1.00/kg less than it sold
+```
+
+The day-by-day table keeps buying and selling in **separate columns**, so a day
+that both bought and sold never hides one behind the other:
+
+| Date | Bought kg | Bought Rs | Buy rate | Sold kg | Sold Rs | Sell rate | Kept Rs |
+|---|---|---|---|---|---|---|---|
+| Wed, 02 Dec | 60 | 240.00 | 4.00 | 80 | 400.00 | 5.00 | +160.00 |
+| Tue, 01 Dec | 40 | 160.00 | 4.00 | 70 | 350.00 | 5.00 | +190.00 |
+| **TOTAL** | **100** | **400.00** | **4.00** | **150** | **750.00** | **5.00** | **+350.00** |
+
+Every rate is **money divided by kilos** over the whole period, never an average
+of the rates typed in, so a small load at a high rate cannot distort the month.
+The panel also states the balance in plain words: more bought than sold means it
+is still in stock, more sold than bought means it came out of stock.
+
+The same table is available as its own one-page PDF, **"Husk - bought and
+sold"**, from the husk share button and from the report picker.
 
 ### 5. Share - a PDF over any dates
 
@@ -248,7 +276,7 @@ npm run icons      # regenerate PNG icons from tools/make_icons.py
 | `index.html` | Markup and layout skeleton. |
 | `styles.css` | All styling, animations, print layout, reduced-motion support. |
 | `sw.js` | Service worker for offline use. |
-| `tests/calc.test.mjs` | Unit tests for the money engine and per-line P&L (60 tests). |
+| `tests/calc.test.mjs` | Unit tests for the money engine, per-line P&L and husk detail (81 tests). |
 | `tests/pdf.test.mjs` | Tests for the PDF writer: metrics, alignment, pagination (18 tests). |
 | `tests/ui.test.mjs` | jsdom test that drives the real UI (83 checks). |
 | `tools/make_icons.py` | Generates the PNG icons with no dependencies. |
@@ -300,7 +328,7 @@ Two things prevent that:
 
 1. The service worker serves **the page itself network-first**, so a new
    `index.html` is picked up as soon as there is signal, with the cached copy
-   used only when offline. Asset URLs carry a version (`app.js?v=7`) and the
+   used only when offline. Asset URLs carry a version (`app.js?v=10`) and the
    cache name is bumped on every release, so a new release cannot be served
    from an old cache.
 2. **Data -> Check for a new version** unregisters the service worker, clears

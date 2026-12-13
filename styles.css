@@ -2543,3 +2543,97 @@ button.day-head:active { background: #eaf1ec; }
   .line-rows { grid-template-columns: 1fr 1fr; }
   .recon-table { font-size: .75rem; }
 }
+
+/* ==================================================================
+   Husk: bought vs sold
+   ================================================================== */
+
+.husk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.husk-card {
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.husk-card.is-in { background: #eaf6ef; }
+.husk-card.is-out { background: #fdeceb; }
+
+.husk-card-label {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.husk-card-money {
+  font-size: .9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+
+.husk-card.is-in .husk-card-money { color: var(--green-700); }
+.husk-card.is-out .husk-card-money { color: var(--red-600); }
+
+.husk-card-sub { font-size: .625rem; color: var(--ink-500); }
+
+.husk-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.husk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .75rem;
+  min-width: 560px;
+}
+
+.husk-table th,
+.husk-table td {
+  padding: 7px 5px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.husk-table thead th {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  border-bottom: 1.5px solid var(--line);
+}
+
+.husk-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.husk-table .is-loss { color: var(--red-600); }
+.husk-col-date { text-align: left; font-weight: 600; }
+
+.husk-table tfoot .row-total td {
+  border-top: 2px solid var(--green-700);
+  border-bottom: 0;
+  font-weight: 800;
+  font-size: .8125rem;
+}
+
+@media (max-width: 400px) {
+  .husk-cards { grid-template-columns: 1fr; }
+  .husk-card { flex-direction: row; align-items: baseline; gap: 8px; }
+  .husk-card-sub { margin-left: auto; }
+}

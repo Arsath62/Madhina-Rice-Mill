@@ -704,15 +704,18 @@
   /**
    * The mill earns in three separate businesses, and a single net figure hides
    * which of them is working. Each line is defined by which record types feed
-   * it, so a row can never be counted twice or dropped:
+   * it, so a record can never be counted twice or dropped:
    *
-   *   Rice  : sale (money in)                    - husk-buy (money out)
-   *   Husk  : husk-sell (money in)               - nothing
-   *   Cake  : oilcake-sell (money in)            - nothing
+   *   Rice  : sale (money in)          - nothing
+   *   Husk  : husk-sell (money in)     - husk-buy (money out)
+   *   Cake  : oilcake-sell (money in)  - nothing
    *
-   * Husk bought sits with rice on purpose: husk is a by-product of the same
-   * paddy, so buying husk to resell is a cost of the rice business, and the
-   * three lines then add up exactly to the overall P&L.
+   * Husk buying and selling are both on the Husk line, because that is the one
+   * place where the trade in husk can be judged on its own: what came in, what
+   * went out, and what was kept. Rice then shows the milling side alone.
+   *
+   * Because husk-buy is still counted exactly once, the three lines continue to
+   * add up to the overall P&L - huskDetail() and lineReports() both check it.
    */
   var LINES = [
     {
@@ -721,7 +724,7 @@
       subtitle: 'Paddy milled and sold',
       icon: '\uD83C\uDF3E',
       inTypes: ['sale'],
-      outTypes: ['husk-buy'],
+      outTypes: [],
       takesNoInput: null
     },
     {
@@ -730,8 +733,8 @@
       subtitle: 'Rice husk sold',
       icon: '\uD83E\uDD5C',
       inTypes: ['husk-sell'],
-      outTypes: [],
-      takesNoInput: 'no money is paid out for husk on its own'
+      outTypes: ['husk-buy'],
+      takesNoInput: null
     },
     {
       key: 'cake',
@@ -809,6 +812,116 @@
         huskBuyQty: Math.round(qty.huskBuyQty * 1000) / 1000,
         oilcakeSellQty: Math.round(qty.oilcakeSellQty * 1000) / 1000
       }
+    };
+  }
+
+  /**
+   * The husk trade in full: what was bought, what was sold, and what was kept.
+   *
+   * Buying and selling husk are deliberately NOT netted into a single figure
+   * anywhere in this app, because the two tell you different things: buying at
+   * a low rate is good, selling at a high rate is good, and only seeing both
+   * lets you judge the trade. This report puts them side by side, with the
+   * quantities and the rate achieved on each side, plus the spread between the
+   * average buying rate and the average selling rate.
+   */
+  function huskDetail(entries, from, to) {
+    var inRange = filterByRange(entries, from, to);
+    var bought = [];
+    var sold = [];
+
+    for (var i = 0; i < inRange.length; i++) {
+      if (inRange[i].type === 'husk-buy') bought.push(inRange[i]);
+      else if (inRange[i].type === 'husk-sell') sold.push(inRange[i]);
+    }
+
+    function side(rows) {
+      var paise = 0;
+      var qty = 0;
+      var withRate = 0;
+      var noQty = 0;
+
+      for (var j = 0; j < rows.length; j++) {
+        var r = rows[j];
+        paise += (r.paise | 0);
+        if (typeof r.qtyKg === 'number' && r.qtyKg > 0) {
+          qty += r.qtyKg;
+          if (typeof r.ratePaise === 'number') withRate++;
+        } else {
+          noQty++;
+        }
+      }
+
+      qty = Math.round(qty * 1000) / 1000;
+
+      return {
+        count: rows.length,
+        paise: paise,
+        qtyKg: qty,
+        // money actually divided by kilos actually moved - never an average of
+        // the recorded rates, which would be thrown off by one odd delivery
+        avgRatePaise: qty > 0 ? Math.round(paise / qty) : null,
+        recordsWithNoQuantity: noQty
+      };
+    }
+
+    var buy = side(bought);
+    var sell = side(sold);
+
+    // the spread only means something when both sides moved husk
+    var spreadPaise = (buy.avgRatePaise !== null && sell.avgRatePaise !== null)
+      ? sell.avgRatePaise - buy.avgRatePaise
+      : null;
+
+    var dayMap = {};
+    function addDay(rows, field) {
+      for (var k = 0; k < rows.length; k++) {
+        var r = rows[k];
+        if (!dayMap[r.date]) {
+          dayMap[r.date] = {
+            date: r.date,
+            dateLabel: reportDateLabel(r.date),
+            dateShort: reportDateShort(r.date),
+            buyPaise: 0, buyQty: 0,
+            sellPaise: 0, sellQty: 0
+          };
+        }
+        var day = dayMap[r.date];
+        day[field + 'Paise'] += (r.paise | 0);
+        if (typeof r.qtyKg === 'number' && r.qtyKg > 0) day[field + 'Qty'] += r.qtyKg;
+      }
+    }
+    addDay(bought, 'buy');
+    addDay(sold, 'sell');
+
+    var days = Object.keys(dayMap).sort().reverse().map(function (date) {
+      var d = dayMap[date];
+      d.buyQty = Math.round(d.buyQty * 1000) / 1000;
+      d.sellQty = Math.round(d.sellQty * 1000) / 1000;
+      d.netPaise = d.sellPaise - d.buyPaise;
+      // quantity left unsold, or taken from stock
+      d.qtyBalance = Math.round((d.sellQty - d.buyQty) * 1000) / 1000;
+      return d;
+    });
+
+    return {
+      from: from,
+      to: to,
+      label: rangeLabel(from, to),
+      buy: buy,
+      sell: sell,
+      netPaise: sell.paise - buy.paise,
+      // friendly aliases so this reads like the rest of the report family
+      moneyIn: sell.paise,
+      moneyOut: buy.paise,
+      net: sell.paise - buy.paise,
+      margin: sell.paise > 0 ? ((sell.paise - buy.paise) / sell.paise) * 100 : null,
+      spreadPaise: spreadPaise,
+      qtyBalance: Math.round((sell.qtyKg - buy.qtyKg) * 1000) / 1000,
+      days: days,
+      dayCount: days.length,
+      isEmpty: bought.length === 0 && sold.length === 0,
+      allEntries: bought.concat(sold)
     };
   }
 
@@ -1042,6 +1155,7 @@
     LINES: LINES,
     lineReport: lineReport,
     lineReports: lineReports,
+    huskDetail: huskDetail,
     sortNewestFirst: sortNewestFirst,
     rangeLabel: rangeLabel,
     reportDateLabel: reportDateLabel,
