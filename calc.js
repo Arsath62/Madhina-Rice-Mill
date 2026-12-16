@@ -912,8 +912,10 @@
       d.buyQty = Math.round(d.buyQty * 1000) / 1000;
       d.sellQty = Math.round(d.sellQty * 1000) / 1000;
       d.netPaise = d.sellPaise - d.buyPaise;
-      // quantity left unsold, or taken from stock
-      d.qtyBalance = Math.round((d.sellQty - d.buyQty) * 1000) / 1000;
+      // what is still in stock: bought minus sold. Positive means bought
+      // more than sold (still holding), negative means the shortfall came
+      // out of stock held from an earlier period.
+      d.qtyBalance = Math.round((d.buyQty - d.sellQty) * 1000) / 1000;
       return d;
     });
 
@@ -934,11 +936,44 @@
       profitPerKgPaise: profitPerKgPaise,
       cogsPaise: cogsPaise,
       profitOnSoldPaise: profitOnSoldPaise,
-      qtyBalance: Math.round((sell.qtyKg - buy.qtyKg) * 1000) / 1000,
+      // positive = still in stock, negative = sold more than bought
+      qtyBalance: Math.round((buy.qtyKg - sell.qtyKg) * 1000) / 1000,
       days: days,
       dayCount: days.length,
       isEmpty: bought.length === 0 && sold.length === 0,
       allEntries: bought.concat(sold)
+    };
+  }
+
+  /**
+   * All-time husk stock: what was bought, what was sold, what is still
+   * in the godown. Quantity only - the money lives on the Lines screen.
+   * leftKg is bought minus sold: positive is stock on hand, negative is
+   * the shortfall that came out of stock held from earlier periods.
+   */
+  function huskStock(entries) {
+    var boughtKg = 0;
+    var soldKg = 0;
+    var buyCount = 0;
+    var sellCount = 0;
+
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      var kg = (typeof e.qtyKg === 'number' && e.qtyKg > 0) ? e.qtyKg : 0;
+      if (e.type === 'husk-buy') { boughtKg += kg; buyCount++; }
+      else if (e.type === 'husk-sell') { soldKg += kg; sellCount++; }
+    }
+
+    boughtKg = Math.round(boughtKg * 1000) / 1000;
+    soldKg = Math.round(soldKg * 1000) / 1000;
+
+    return {
+      boughtKg: boughtKg,
+      soldKg: soldKg,
+      leftKg: Math.round((boughtKg - soldKg) * 1000) / 1000,
+      buyCount: buyCount,
+      sellCount: sellCount,
+      isEmpty: buyCount === 0 && sellCount === 0
     };
   }
 
@@ -1173,6 +1208,7 @@
     lineReport: lineReport,
     lineReports: lineReports,
     huskDetail: huskDetail,
+    huskStock: huskStock,
     sortNewestFirst: sortNewestFirst,
     rangeLabel: rangeLabel,
     reportDateLabel: reportDateLabel,

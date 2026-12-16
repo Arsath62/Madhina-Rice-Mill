@@ -834,7 +834,29 @@ input[type="date"]:focus, input[type="text"]:focus {
 
 .toast[hidden] { display: none; }
 
-.toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+
+/* with an action the toast becomes a row: message, then the button */
+.toast { display: flex; align-items: center; gap: 10px; }
+.toast:has(.toast-action) {
+  border-radius: 18px;
+  padding: 10px 12px 10px 18px;
+}
+
+.toast-action {
+  flex: 0 0 auto;
+  border: 0;
+  background: rgba(255, 255, 255, .2);
+  color: #fff;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 800;
+  padding: 7px 15px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.toast-action:active { background: rgba(255, 255, 255, .34); }
 
 .toast.is-error { background: var(--red-600); }
 
@@ -2943,4 +2965,201 @@ button.day-head:active { background: #eaf1ec; }
   .doc-calc { break-inside: avoid; }
   .doc-calc-husk { break-inside: avoid; }
   .doc-generated { color: #555; }
+}
+
+/* ==================================================================
+   v12: backup reminder, month comparison, trend, stock
+   ================================================================== */
+
+/* ---- the "take a backup" reminder ---- */
+
+.backup-nag {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 11px 13px;
+  background: var(--gold-100);
+  border: 1.5px solid var(--gold-400);
+  border-radius: var(--radius-sm);
+}
+
+.backup-nag[hidden] { display: none; }
+
+.backup-nag-icon { font-size: 1.125rem; line-height: 1; }
+
+.backup-nag-text {
+  flex: 1 1 170px;
+  margin: 0;
+  font-size: .75rem;
+  font-weight: 600;
+  color: #7a5a10;
+}
+
+.backup-nag-actions { display: flex; gap: 8px; }
+
+/* ---- this month against last month ---- */
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.compare-row:last-of-type { border-bottom: 0; }
+
+.compare-label {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: .6875rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.compare-now {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  font-size: .9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+}
+
+.compare-now.is-good { color: var(--green-600); }
+.compare-now.is-bad { color: var(--red-600); }
+
+.compare-was {
+  grid-column: 1;
+  grid-row: 2;
+  font-size: .6875rem;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-move {
+  grid-column: 2;
+  grid-row: 2;
+  text-align: right;
+  font-size: .75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-500);
+}
+
+.compare-move.is-good { color: var(--green-600); }
+.compare-move.is-bad { color: var(--red-600); }
+
+.compare-note { margin: 8px 0 0; font-size: .75rem; color: var(--ink-500); }
+
+/* ---- six months of net profit ---- */
+
+.trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 132px;
+  margin-bottom: 8px;
+}
+
+.trend-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.trend-track {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: linear-gradient(to top, var(--paper), transparent);
+  border-radius: 6px;
+}
+
+.trend-bar {
+  width: 62%;
+  max-width: 34px;
+  min-height: 4px;
+  background: var(--green-600);
+  border-radius: 5px 5px 2px 2px;
+  transition: height .45s var(--ease);
+}
+
+.trend-bar.is-loss { background: var(--red-600); }
+.trend-bar.is-empty { background: var(--line); }
+
+.trend-col.is-current .trend-bar {
+  outline: 2px solid var(--green-800);
+  outline-offset: 1px;
+}
+
+.trend-month { font-size: .625rem; font-weight: 700; color: var(--ink-500); }
+.trend-col.is-current .trend-month { color: var(--green-800); }
+
+.trend-note {
+  margin: 0;
+  font-size: .75rem;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- all-time husk stock ---- */
+
+.stock-figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stock-figure {
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stock-figure.is-in { background: #eaf6ef; }
+.stock-figure.is-out { background: #fdeceb; }
+
+.stock-label {
+  font-size: .5625rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.stock-value {
+  font-size: .9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-900);
+  white-space: nowrap;
+}
+
+.stock-figure.is-in .stock-value { color: var(--green-700); }
+.stock-figure.is-out .stock-value { color: var(--red-600); }
+
+.stock-note { margin: 0; font-size: .75rem; color: var(--ink-500); }
+
+@media (max-width: 480px) {
+  .stock-figures { grid-template-columns: 1fr; }
+  .stock-figure { flex-direction: row; align-items: baseline; gap: 8px; }
+  .stock-value { margin-left: auto; }
 }

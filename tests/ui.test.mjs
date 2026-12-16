@@ -52,6 +52,10 @@ function boot(win) {
   win.document.dispatchEvent(new win.Event('DOMContentLoaded', { bubbles: true }));
 }
 
+// jsdom reports scrollTo as "Not implemented" on every screen switch,
+// which would count as a failure. A no-op is what it means anyway.
+window.scrollTo = function () {};
+
 const $ = (s) => doc.querySelector(s);
 const $$ = (s) => Array.from(doc.querySelectorAll(s));
 
@@ -1731,6 +1735,191 @@ check('CSV export produces the expected header and rows', () => {
     'Date,Type,Expense Type,Quantity (kg),Rate (Rs/kg),Amount (Rs),Note');
   assert.equal(lines.length, entries.length + 1);
   lines.slice(1).forEach((l) => assert.ok(!/NaN/.test(l), 'NaN in csv: ' + l));
+});
+
+console.log('\n--- Undo delete ---');
+
+check('deleting offers an Undo that puts the record back', () => {
+  const before = Number($('#today-count').textContent);
+  const revenueBefore = $('#today-revenue').textContent;
+  const entries = $$('#entry-months .entry');
+  assert.ok(entries.length > 0, 'need a record to delete');
+
+  entries[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal($('#modal').hidden, false);
+  $('#btn-delete').dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  // the record is gone, but the toast holds the way back
+  assert.equal(Number($('#today-count').textContent), before - 1,
+    'record should be deleted');
+  const action = $('#toast .toast-action');
+  assert.ok(action, 'the toast must offer Undo');
+  assert.equal(action.textContent, 'Undo');
+  assert.equal($('#modal').hidden, true, 'the modal closes on delete');
+
+  action.dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  assert.equal(Number($('#today-count').textContent), before,
+    'Undo must restore the record');
+  assert.equal($('#today-revenue').textContent, revenueBefore,
+    'Undo must restore the money');
+});
+
+console.log('\n--- Vs last month ---');
+
+check('Stats compares this month with last month, arrow and all', () => {
+  const C = window.RiceMillCalc;
+  const lastMonth = C.shiftMonthKey(C.monthKeyOf(TODAY), -1);
+  const bounds = C.monthKeyBounds(lastMonth);
+
+  // guarantee last month has something to compare against
+  addEntry('sale', 8000, { date: bounds.to });
+
+  // the suite has been adding records all along: read the real totals
+  const entries = JSON.parse(window.localStorage.getItem('madhina-rice-mill:v1')).entries;
+  const thisKey = C.monthKeyOf(TODAY);
+  const cur = C.monthlyReport(entries, thisKey).pnl;
+  const prev = C.monthlyReport(entries, lastMonth).pnl;
+
+  $('.screen-tab[data-screen="stats"]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  // saving a backdated record deliberately leaves Stats on that month
+  // (so you see what you just entered) - step back to the current month
+  // the way a user would, through the month picker
+  const select = $('#stats-month-select');
+  select.value = thisKey;
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+  const rows = $$('#stats-compare .compare-row');
+  assert.equal(rows.length, 3, 'money in, money out and net');
+
+  const net = rows[2].textContent;
+  assert.ok(/Net/.test(net), net);
+  assert.ok(net.indexOf(C.formatPaise(cur.net)) !== -1,
+    'this month net must be shown: ' + net);
+  assert.ok(net.indexOf(C.formatPaise(prev.net)) !== -1,
+    'last month net must be shown: ' + net);
+
+  const delta = cur.net - prev.net;
+  if (delta !== 0 && prev.net !== 0) {
+    const pct = Math.abs((delta / Math.abs(prev.net)) * 100).toFixed(1);
+    assert.ok(net.indexOf(pct + '%') !== -1, 'the size of the change: ' + net);
+    assert.ok(net.indexOf(delta > 0 ? '\u25B2' : '\u25BC') !== -1,
+      'the direction arrow: ' + net);
+  }
+
+  const note = $('#stats-compare .compare-note').textContent;
+  assert.ok(/last month/.test(note), note);
+  const hint = $('#compare-hint').textContent;
+  assert.ok(/compared with/.test(hint), hint);
+});
+
+console.log('\n--- Six-month trend ---');
+
+check('Stats draws six months of net profit as bars', () => {
+  const cols = $$('#trend-chart .trend-col');
+  assert.equal(cols.length, 6, 'one column per month');
+
+  const bars = $$('#trend-chart .trend-bar');
+  assert.equal(bars.length, 6);
+  bars.forEach((b) => {
+    assert.ok(!/NaN/.test(b.style.height), 'bad height: ' + b.style.height);
+    assert.ok(parseFloat(b.style.height) > 0, 'every month gets a bar');
+  });
+
+  const months = $$('#trend-chart .trend-month').map((n) => n.textContent);
+  assert.equal(months.length, 6);
+  months.forEach((m) => assert.ok(m.length === 3, 'short month label: ' + m));
+
+  const note = $('#trend-note').textContent;
+  assert.ok(/6-month total/.test(note), note);
+  assert.ok(/best month/.test(note), note);
+  assert.ok(!/NaN/.test(note), note);
+});
+
+console.log('\n--- Husk stock ---');
+
+check('the stock card adds up over all time, not just this month', () => {
+  const C = window.RiceMillCalc;
+  // one purchase and one sale in different months: stock carries across
+  const lastMonth = C.shiftMonthKey(C.monthKeyOf(TODAY), -1);
+  const bounds = C.monthKeyBounds(lastMonth);
+  addEntry('husk-buy', 400, { date: bounds.to, qty: 100, rate: 4 });
+  addEntry('husk-sell', 150, { date: TODAY, qty: 30, rate: 5 });
+
+  // the whole suite's husk records count - ask the engine for the truth
+  const entries = JSON.parse(window.localStorage.getItem('madhina-rice-mill:v1')).entries;
+  const st = C.huskStock(entries);
+  assert.ok(!st.isEmpty, 'the fixture husk must be there');
+
+  $('.screen-tab[data-screen="lines"]')
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+
+  const figures = $$('#stock-body .stock-figure');
+  assert.equal(figures.length, 3, 'bought, sold and what is left');
+
+  const labels = figures.map((f) => f.querySelector('.stock-label').textContent);
+  assert.deepEqual(labels,
+    ['Bought', 'Sold', st.leftKg < 0 ? 'Shortfall' : 'Still in stock']);
+
+  const values = figures.map((f) => f.querySelector('.stock-value').textContent);
+  assert.ok(values[0].indexOf(C.formatQuantity(st.boughtKg)) !== -1,
+    'bought: ' + values[0]);
+  assert.ok(values[1].indexOf(C.formatQuantity(st.soldKg)) !== -1,
+    'sold: ' + values[1]);
+  assert.ok(values[2].indexOf(C.formatQuantity(Math.abs(st.leftKg))) !== -1,
+    'left: ' + values[2]);
+
+  const note = $('#stock-body .stock-note').textContent;
+  assert.ok(note.length > 10, 'the plain reading must be there');
+
+  const expectPill = st.leftKg > 0 ? 'in stock'
+    : (st.leftKg < 0 ? 'from stock' : 'all sold');
+  assert.equal($('#stock-pill').textContent, expectPill);
+});
+
+console.log('\n--- Backup reminder ---');
+
+check('the backup reminder shows, and Later holds it off', () => {
+  const nag = $('#backup-nag');
+  assert.equal(nag.hidden, false,
+    'records exist and no backup was ever taken: the reminder must show');
+
+  const text = $('#backup-nag-text').textContent;
+  assert.ok(/only on this phone/.test(text), text);
+
+  $('#backup-nag-later').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(nag.hidden, true, 'Later must hide it');
+
+  // any data change re-evaluates the rule - still snoozed, still hidden
+  addEntry('sale', 100, { date: TODAY });
+  assert.equal(nag.hidden, true, 'snoozed means hidden across refreshes');
+});
+
+check('a completed backup clears the reminder', () => {
+  // jsdom has no blob URLs and no real downloads: stand in for both so
+  // the backup handler can run its full course
+  if (!window.URL.createObjectURL) {
+    window.URL.createObjectURL = function () { return 'blob:test'; };
+  }
+  if (!window.URL.revokeObjectURL) {
+    window.URL.revokeObjectURL = function () {};
+  }
+  window.HTMLAnchorElement.prototype.click = function () {};
+
+  const nag = $('#backup-nag');
+  // clear the snooze so the rule can fire again
+  window.localStorage.removeItem('madhina-rice-mill:backupNagUntil');
+  window.localStorage.removeItem('madhina-rice-mill:lastBackupAt');
+  addEntry('sale', 100, { date: TODAY });
+  assert.equal(nag.hidden, false, 'no backup on record: reminder returns');
+
+  // a fresh backup is a real download; the click handler records it
+  $('#backup-nag-do').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.ok(window.localStorage.getItem('madhina-rice-mill:lastBackupAt'),
+    'taking a backup must be remembered');
+  assert.equal(nag.hidden, true, 'the reminder clears after a backup');
 });
 
 check('no uncaught errors anywhere in the rendered page', () => {

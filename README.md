@@ -57,6 +57,17 @@ Net     = Revenue - Costs
 Report periods: Today, Yesterday, This month, Last month, last 7 days, All
 time, or any custom From/To dates.
 
+Everyday safeguards:
+
+- **Undo delete** - deleting a record offers Undo in the toast for six
+  seconds; no confirm dialog, no lost records.
+- **Vs last month** - the Stats screen compares money in, money out and
+  net with last month, with an arrow and the size of the change.
+- **Six-month trend** - net profit as bars for the last six months, so
+  the direction of the business is obvious at a glance.
+- **Backup reminder** - records live only on one phone, so after seven
+  days without a backup a banner says so, with the button right there.
+
 ## Five screens
 
 Switched with the tabs under the header. Each answers one question.
@@ -186,6 +197,15 @@ cost at the buying rate - never an average of the rates typed in. Both
 figures appear on the Lines screen, in the statement's profit and loss
 calculation, and in every PDF that carries the husk trade.
 
+### 4d. Husk stock, across every record
+
+Stock carries across months, so the Lines screen also shows the all-time
+position: what was bought, what was sold, and what is still in the godown.
+The balance is bought minus sold - positive means stock on hand, negative
+means the shortfall came out of stock held from earlier periods. The card
+says so in plain words, whatever the sign.
+
+## Five screens
 ### 5. Share - a PDF over any dates
 
 Pick **any** date range - presets for this month, last month, 7 or 30 days,
@@ -351,7 +371,7 @@ Two things prevent that:
 
 1. The service worker serves **the page itself network-first**, so a new
    `index.html` is picked up as soon as there is signal, with the cached copy
-   used only when offline. Asset URLs carry a version (`app.js?v=11`) and the
+   used only when offline. Asset URLs carry a version (`app.js?v=12`) and the
    cache name is bumped on every release, so a new release cannot be served
    from an old cache.
 2. **Data -> Check for a new version** unregisters the service worker, clears

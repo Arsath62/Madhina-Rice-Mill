@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v11 - 2026-12-02';
+var APP_BUILD = 'v12 - 2026-12-16';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -217,11 +217,33 @@ var APP_BUILD = 'v11 - 2026-12-02';
 
   var toastTimer = null;
 
-  function toast(message, isError) {
+  /**
+   * A short message at the bottom of the screen. `action` is optional:
+   * { label, onClick, duration } adds a button - the way an accidental
+   * delete gets an Undo instead of a scary confirm dialog.
+   */
+  function toast(message, isError, action) {
     var node = $('#toast');
     if (!node) return;
     node.textContent = message;
     node.classList.toggle('is-error', !!isError);
+
+    // a previous action button must not linger into the next toast
+    var stale = node.querySelector('.toast-action');
+    if (stale) node.removeChild(stale);
+
+    if (action && action.label) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = action.label;
+      btn.addEventListener('click', function () {
+        hideToast();
+        if (action.onClick) action.onClick();
+      });
+      node.appendChild(btn);
+    }
+
     node.hidden = false;
     // Next frame so the transition runs. Guarded: some environments
     // (older webviews, test runners) do not define requestAnimationFrame,
@@ -235,12 +257,17 @@ var APP_BUILD = 'v11 - 2026-12-02';
     }
 
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      node.classList.remove('is-visible');
-      setTimeout(function () {
-        if (!node.classList.contains('is-visible')) node.hidden = true;
-      }, 260);
-    }, isError ? 3600 : 2200);
+    var life = action ? (action.duration || 6000) : (isError ? 3600 : 2200);
+    toastTimer = setTimeout(hideToast, life);
+  }
+
+  function hideToast() {
+    var node = $('#toast');
+    if (!node) return;
+    node.classList.remove('is-visible');
+    setTimeout(function () {
+      if (!node.classList.contains('is-visible')) node.hidden = true;
+    }, 260);
   }
 
   /* ================================================================ *
@@ -1208,8 +1235,144 @@ var APP_BUILD = 'v11 - 2026-12-02';
     });
 
     renderDonut(ledger);
+    renderStatsCompare();
     renderChart(ledger.entries, { from: ledger.from, to: ledger.to });
     renderBestDays(ledger);
+    renderTrend();
+  }
+
+  /**
+   * This month against last month: money in, money out and net, each
+   * with the previous month beside it and an arrow for the direction.
+   * Spending more is red even though the arrow points up - an increase
+   * in costs is not good news.
+   */
+  function renderStatsCompare() {
+    var host = $('#stats-compare');
+    if (!host) return;
+    host.textContent = '';
+
+    var key = state.statsMonth;
+    var prevKey = C.shiftMonthKey(key, -1);
+    var cur = C.monthLedger(state.entries, key);
+    var prev = C.monthLedger(state.entries, prevKey);
+
+    $('#compare-hint').textContent = prev.isEmpty
+      ? C.monthLabelLong(key) + ' has nothing to compare with - ' +
+        C.monthLabelLong(prevKey) + ' has no records.'
+      : C.monthLabelLong(key) + ' compared with ' + C.monthLabelLong(prevKey) + '.';
+
+    var pill = $('#compare-pill');
+    if (prev.isEmpty) {
+      pill.textContent = 'no last month';
+      pill.className = 'pill';
+    }
+
+    function row(label, curPaise, prevPaise, upIsGood) {
+      var delta = curPaise - prevPaise;
+      var same = delta === 0;
+      var pct = prevPaise !== 0 ? (delta / Math.abs(prevPaise)) * 100 : null;
+      var good = same ? null : (delta > 0 ? upIsGood : !upIsGood);
+
+      var wrap = el('div', 'compare-row');
+      wrap.appendChild(el('span', 'compare-label', label));
+
+      var now = el('span', 'compare-now' + (same ? '' :
+        (good ? ' is-good' : ' is-bad')), formatMoney(curPaise));
+      wrap.appendChild(now);
+
+      var was = el('span', 'compare-was',
+        'was ' + formatMoney(prevPaise));
+      wrap.appendChild(was);
+
+      var move = el('span', 'compare-move' + (same ? '' : (good ? ' is-good' : ' is-bad')));
+      if (prevPaise === 0) {
+        move.textContent = '\u2014';
+      } else if (same) {
+        move.textContent = 'no change';
+      } else {
+        move.textContent = (delta > 0 ? '\u25B2 ' : '\u25BC ') +
+          Math.abs(pct).toFixed(1) + '%';
+      }
+      wrap.appendChild(move);
+      return wrap;
+    }
+
+    if (!prev.isEmpty) {
+      host.appendChild(row('Money in', cur.pnl.revenue.total,
+        prev.pnl.revenue.total, true));
+      host.appendChild(row('Money out', cur.pnl.costs.total,
+        prev.pnl.costs.total, false));
+      host.appendChild(row('Net', cur.pnl.net, prev.pnl.net, true));
+
+      var netDelta = cur.pnl.net - prev.pnl.net;
+      var reading;
+      if (netDelta === 0) {
+        reading = 'The net is the same as last month.';
+      } else if (prev.pnl.net === 0) {
+        reading = 'Last month ended at zero, so there is no percentage to give.';
+      } else {
+        var netPct = Math.abs((netDelta / Math.abs(prev.pnl.net)) * 100).toFixed(1);
+        reading = 'The net is ' + netPct + '% ' + (netDelta > 0 ? 'higher' : 'lower') +
+          ' than last month.';
+      }
+      host.appendChild(el('p', 'compare-note', reading));
+
+      if (pill) {
+        pill.textContent = netDelta > 0 ? 'up' : (netDelta < 0 ? 'down' : 'same');
+        pill.className = 'pill' + (netDelta > 0 ? '' : (netDelta < 0 ? ' is-warning' : ''));
+      }
+    }
+  }
+
+  /**
+   * Six months of net profit as bars - the direction of the business at
+   * a glance, no chart library, no canvas. Anchored on the month being
+   * viewed, so stepping back in time steps the trend with it.
+   */
+  function renderTrend() {
+    var host = $('#trend-chart');
+    if (!host) return;
+    host.textContent = '';
+
+    var keys = [];
+    for (var i = 5; i >= 0; i--) keys.push(C.shiftMonthKey(state.statsMonth, -i));
+
+    var months = keys.map(function (k) {
+      var rep = C.monthlyReport(state.entries, k);
+      return {
+        key: k,
+        label: C.monthLabelLong(k).slice(0, 3),
+        longLabel: C.monthLabelLong(k),
+        net: rep.pnl.net,
+        isEmpty: rep.isEmpty
+      };
+    });
+
+    var peak = 1;
+    months.forEach(function (m) { peak = Math.max(peak, Math.abs(m.net)); });
+
+    months.forEach(function (m) {
+      var col = el('div', 'trend-col' + (m.key === state.statsMonth ? ' is-current' : ''));
+      var track = el('div', 'trend-track');
+      var bar = el('div', 'trend-bar' + (m.net < 0 ? ' is-loss' : (m.isEmpty ? ' is-empty' : '')));
+      bar.style.height = Math.max(m.isEmpty ? 3 : 6,
+        Math.round((Math.abs(m.net) / peak) * 100)) + '%';
+      bar.title = m.longLabel + ': ' + formatMoney(m.net, { showPlus: true });
+      track.appendChild(bar);
+      col.appendChild(track);
+      col.appendChild(el('span', 'trend-month', m.label));
+      host.appendChild(col);
+    });
+
+    var total = months.reduce(function (a, m) { return a + m.net; }, 0);
+    var best = months.reduce(function (a, m) { return m.net > a.net ? m : a; }, months[0]);
+    var line = '6-month total ' + formatMoney(total, { showPlus: true });
+    if (!best.isEmpty) {
+      line += ' \u00B7 best month ' + best.longLabel + ' ' +
+        formatMoney(best.net, { showPlus: true });
+    }
+    $('#trend-note').textContent = line;
   }
 
   var DONUT_COLORS = ['#e05a4e', '#f0913a', '#efc93d', '#8fbf4d', '#4bb3a5',
@@ -1348,6 +1511,8 @@ var APP_BUILD = 'v11 - 2026-12-02';
     // fall back to the newest month that still has data.
     if (!state.statementMonth) state.statementMonth = initialMonthKey();
     renderStatement();
+    // the backup reminder is data-dependent: re-check on every change
+    maybeShowBackupNag();
   }
 
   /* ================================================================ *
@@ -1837,27 +2002,42 @@ var APP_BUILD = 'v11 - 2026-12-02';
     node.classList.add('bump');
   }
 
+  /**
+   * Delete without a confirm dialog: the record goes, and the toast
+   * offers Undo for a few seconds. A slip of the thumb on a phone must
+   * never cost a record permanently - tapping Undo puts it back exactly
+   * where it was.
+   */
   function handleDelete() {
     if (!state.editingId) return;
 
-    var entry = state.entries.filter(function (e) { return e.id === state.editingId; })[0];
-    if (!entry) { closeModal(); return; }
+    var id = state.editingId;
+    var index = -1;
+    for (var i = 0; i < state.entries.length; i++) {
+      if (state.entries[i].id === id) { index = i; break; }
+    }
+    if (index < 0) { closeModal(); return; }
 
-    var ok = window.confirm(
-      'Delete this record?\n\n' +
-      C.CATEGORY[entry.type].short +
-      (entry.expenseType ? ' - ' + entry.expenseType : '') +
-      '\n' + formatMoney(entry.paise) + '\n' + prettyDate(entry.date)
-    );
-    if (!ok) return;
+    var entry = state.entries[index];
 
-    state.entries = state.entries.filter(function (e) {
-      return e.id !== state.editingId;
-    });
+    state.entries = state.entries.filter(function (e) { return e.id !== id; });
     saveEntries();
     closeModal();
     refresh();
-    toast('Record deleted');
+
+    toast('Record deleted', false, {
+      label: 'Undo',
+      duration: 6000,
+      onClick: function () {
+        var copy = state.entries.slice();
+        // back into its old place, clamped in case records moved since
+        copy.splice(Math.min(index, copy.length), 0, entry);
+        state.entries = copy;
+        saveEntries();
+        refresh();
+        toast('Record restored');
+      }
+    });
   }
 
   /* ================================================================ *
@@ -1913,7 +2093,72 @@ var APP_BUILD = 'v11 - 2026-12-02';
     };
     download('madhina-rice-mill_backup_' + timestamp() + '.json',
       JSON.stringify(payload, null, 2), 'application/json');
+    markBackupDone();
     toast('Backup downloaded');
+  }
+
+  /* ---- the "take a backup" reminder ---- */
+
+  var KEY_LAST_BACKUP = 'madhina-rice-mill:lastBackupAt';
+  var KEY_BACKUP_NAG_UNTIL = 'madhina-rice-mill:backupNagUntil';
+  var BACKUP_NAG_DAYS = 7;
+
+  function markBackupDone() {
+    if (!storageAvailable) return;
+    try {
+      window.localStorage.setItem(KEY_LAST_BACKUP, new Date().toISOString());
+    } catch (e) { /* private mode: the banner simply stays */ }
+    var nag = $('#backup-nag');
+    if (nag) nag.hidden = true;
+  }
+
+  function daysSinceBackup() {
+    if (!storageAvailable) return null;
+    var last = null;
+    try { last = window.localStorage.getItem(KEY_LAST_BACKUP); } catch (e) { return null; }
+    if (!last) return null;
+    var at = Date.parse(last);
+    if (isNaN(at)) return null;
+    return Math.max(0, Math.floor((Date.now() - at) / 86400000));
+  }
+
+  /**
+   * Records live on one phone and nowhere else, so after a week without
+   * a backup the app says so - once, politely, with the button right
+   * there. It never shows when there is nothing to lose, and a snooze
+   * holds it off for another week.
+   */
+  function maybeShowBackupNag() {
+    var nag = $('#backup-nag');
+    if (!nag) return;
+
+    if (!state.entries.length || !state.storageOk) { nag.hidden = true; return; }
+
+    if (storageAvailable) {
+      var until = null;
+      try { until = window.localStorage.getItem(KEY_BACKUP_NAG_UNTIL); } catch (e) {}
+      if (until && Date.now() < Date.parse(until)) { nag.hidden = true; return; }
+    }
+
+    var days = daysSinceBackup();
+    if (days !== null && days < BACKUP_NAG_DAYS) { nag.hidden = true; return; }
+
+    $('#backup-nag-text').textContent = days === null
+      ? 'These records live only on this phone. Download a backup so they can never be lost.'
+      : 'It has been ' + days + (days === 1 ? ' day' : ' days') +
+        ' since your last backup, and these records live only on this phone.';
+    nag.hidden = false;
+  }
+
+  function snoozeBackupNag() {
+    if (storageAvailable) {
+      try {
+        window.localStorage.setItem(KEY_BACKUP_NAG_UNTIL,
+          new Date(Date.now() + BACKUP_NAG_DAYS * 86400000).toISOString());
+      } catch (e) { /* ignore */ }
+    }
+    var nag = $('#backup-nag');
+    if (nag) nag.hidden = true;
   }
 
   function restore(file) {
@@ -1948,6 +2193,8 @@ var APP_BUILD = 'v11 - 2026-12-02';
       saveEntries();
       refresh();
       updateStorageStat();
+      // the file just restored IS a backup holding these records
+      markBackupDone();
       toast('Restored ' + added + ' new ' +
         (added === 1 ? 'record' : 'records') + ', total ' + state.entries.length);
     };
@@ -2245,6 +2492,7 @@ var APP_BUILD = 'v11 - 2026-12-02';
 
     renderReconciliation(data);
     renderHusk(husk);
+    renderStock();
     renderLinePreview(data);
   }
 
@@ -2685,6 +2933,62 @@ var APP_BUILD = 'v11 - 2026-12-02';
       return;
     }
     $('#husk-note').textContent = bits.join(' ');
+  }
+
+  /**
+   * All-time husk stock: bought, sold, what is still in the godown.
+   * Deliberately not month-scoped - stock carries across months, so the
+   * only honest number is the one over every record.
+   */
+  function renderStock() {
+    var host = $('#stock-body');
+    if (!host) return;
+    host.textContent = '';
+
+    var st = C.huskStock(state.entries);
+    var pill = $('#stock-pill');
+
+    if (st.isEmpty) {
+      if (pill) { pill.textContent = 'no husk yet'; pill.className = 'pill'; }
+      host.appendChild(el('p', 'empty-note',
+        'No husk bought or sold yet, so there is no stock to show.'));
+      return;
+    }
+
+    var left = st.leftKg;
+    if (pill) {
+      pill.textContent = left > 0 ? 'in stock' : (left < 0 ? 'from stock' : 'all sold');
+      pill.className = 'pill' + (left < 0 ? ' is-warning' : '');
+    }
+
+    var grid = el('div', 'stock-figures');
+    [
+      ['Bought', st.boughtKg, ''],
+      ['Sold', st.soldKg, ''],
+      [left < 0 ? 'Shortfall' : 'Still in stock', left,
+        left < 0 ? 'is-out' : 'is-in']
+    ].forEach(function (f) {
+      var box = el('div', 'stock-figure ' + f[2]);
+      box.appendChild(el('span', 'stock-label', f[0]));
+      box.appendChild(el('span', 'stock-value',
+        (f[1] > 0 && f[0] !== 'Bought' && f[0] !== 'Sold' ? '+' : '') +
+        C.formatQuantity(f[1]) + ' kg'));
+      grid.appendChild(box);
+    });
+    host.appendChild(grid);
+
+    var note;
+    if (left > 0) {
+      note = C.formatQuantity(left) + ' kg is still in the godown - ' +
+        C.formatQuantity(st.boughtKg) + ' kg bought, ' +
+        C.formatQuantity(st.soldKg) + ' kg sold, across every record.';
+    } else if (left < 0) {
+      note = C.formatQuantity(Math.abs(left)) + ' kg more was sold than bought, ' +
+        'so that came out of stock held from earlier periods.';
+    } else {
+      note = 'Everything bought has been sold - nothing left in the godown.';
+    }
+    host.appendChild(el('p', 'stock-note', note));
   }
 
   /** Preview of whichever line report is selected for sharing. */
@@ -3444,6 +3748,12 @@ var APP_BUILD = 'v11 - 2026-12-02';
     $('#btn-refresh-app').addEventListener('click', refreshApp);
     renderAppVersion();
     $('#btn-backup').addEventListener('click', backup);
+
+    // the backup reminder banner
+    var nagDo = $('#backup-nag-do');
+    if (nagDo) nagDo.addEventListener('click', backup);
+    var nagLater = $('#backup-nag-later');
+    if (nagLater) nagLater.addEventListener('click', snoozeBackupNag);
     $('#btn-export-all').addEventListener('click', exportAllCsv);
     $('#btn-wipe').addEventListener('click', wipeAll);
     $('#input-restore').addEventListener('change', function (evt) {

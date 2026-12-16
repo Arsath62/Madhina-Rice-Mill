@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 
@@ -112,6 +112,16 @@
   <!-- ================= SCREEN 1: RECORDS ================= -->
   <section class="screen is-active" data-screen="ledger" aria-labelledby="entries-heading">
     <h2 class="sr-only" id="entries-heading">All records</h2>
+
+    <!-- the records live only on this phone: say so once a week -->
+    <div class="backup-nag" id="backup-nag" role="status" hidden>
+      <span class="backup-nag-icon" aria-hidden="true">&#128274;</span>
+      <p class="backup-nag-text" id="backup-nag-text">&nbsp;</p>
+      <div class="backup-nag-actions">
+        <button type="button" class="btn btn-primary btn-small" id="backup-nag-do">Backup</button>
+        <button type="button" class="btn btn-ghost btn-small" id="backup-nag-later">Later</button>
+      </div>
+    </div>
 
     <!-- how much is here, and how to narrow it -->
     <section class="card ledger-card">
@@ -231,6 +241,16 @@
       <ul class="donut-legend" id="donut-legend"><!-- built by app.js --></ul>
     </section>
 
+    <!-- this month against last month -->
+    <section class="card" aria-labelledby="compare-heading">
+      <div class="card-head">
+        <h2 id="compare-heading">Vs last month</h2>
+        <span class="pill" id="compare-pill">&nbsp;</span>
+      </div>
+      <p class="card-hint" id="compare-hint">&nbsp;</p>
+      <div id="stats-compare"><!-- built by app.js --></div>
+    </section>
+
     <section class="card" aria-labelledby="days-heading">
       <div class="card-head">
         <h2 id="days-heading">Day by day</h2>
@@ -241,6 +261,19 @@
 
       <h3 class="sub-heading" id="best-heading">Best and quietest days</h3>
       <ul class="best-days" id="best-days"></ul>
+    </section>
+
+    <!-- six months of net profit, as bars -->
+    <section class="card" aria-labelledby="trend-heading">
+      <div class="card-head">
+        <h2 id="trend-heading">Last 6 months</h2>
+        <span class="pill" id="trend-pill">6 months</span>
+      </div>
+      <p class="card-hint">
+        Net profit each month. Taller is better; a red bar is a loss.
+      </p>
+      <div class="trend" id="trend-chart" role="img" aria-labelledby="trend-heading"></div>
+      <p class="trend-note" id="trend-note">&nbsp;</p>
     </section>
   </section>
 
@@ -312,6 +345,19 @@
         </table>
       </div>
       <p class="recon-note" id="husk-note"></p>
+    </section>
+
+    <!-- all-time husk stock: bought, sold, what is left -->
+    <section class="card" aria-labelledby="stock-heading">
+      <div class="card-head">
+        <h2 id="stock-heading">Husk stock &mdash; all time</h2>
+        <span class="pill" id="stock-pill">&nbsp;</span>
+      </div>
+      <p class="card-hint">
+        Across every record, not just this month: what was bought, what was
+        sold, and what is still in the godown.
+      </p>
+      <div id="stock-body"><!-- built by app.js --></div>
     </section>
 
     <section class="card">
@@ -640,8 +686,8 @@
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=11"></script>
-<script src="pdf.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="calc.js?v=12"></script>
+<script src="pdf.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
