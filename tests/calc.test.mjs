@@ -719,10 +719,17 @@ test('husk detail tracks the day-by-day balance in kg', () => {
   assert.equal(h.days[0].sellQty, 80);
   assert.equal(h.days[0].netPaise, R(160));
 
-  // 150 kg sold against 100 kg bought, so 50 kg came out of stock
+  // 150 kg sold against 100 kg bought, so 50 kg came out of stock:
+  // the balance is bought minus sold - negative means stock went down
   assert.equal(h.sell.qtyKg, 150);
   assert.equal(h.buy.qtyKg, 100);
-  assert.equal(h.qtyBalance, 50, 'sell minus buy, in kg');
+  assert.equal(h.qtyBalance, -50, 'bought minus sold, in kg');
+
+  // and the other way round: buying more than selling leaves stock
+  const stockLeft = calc.huskDetail(
+    [{ date: '2026-12-03', type: 'husk-buy', paise: R(500), qtyKg: 125, ratePaise: R(4) }],
+    '2026-12-01', '2026-12-31');
+  assert.equal(stockLeft.qtyBalance, 125, 'all bought, none sold = still in stock');
 });
 
 test('husk detail states the profit for one kilo and for the sold kilos', () => {
@@ -748,6 +755,30 @@ test('husk detail has no per-kilo profit when one side is missing', () => {
     '2026-12-01', '2026-12-31');
   assert.equal(onlySell.profitPerKgPaise, null);
   assert.equal(onlySell.profitOnSoldPaise, null);
+});
+
+test('husk stock adds up across all time: bought, sold, left', () => {
+  const st = calc.huskStock(huskEntries);
+  // the fixture buys 100 kg and sells 150 kg overall
+  assert.equal(st.boughtKg, 100);
+  assert.equal(st.soldKg, 150);
+  assert.equal(st.leftKg, -50, 'sold more than bought:50 kg out of stock');
+  assert.equal(st.buyCount, 2);
+  assert.equal(st.sellCount, 2);
+  assert.equal(st.isEmpty, false);
+
+  // buying more than selling leaves stock on hand
+  const holding = calc.huskStock([
+    { date: '2026-12-01', type: 'husk-buy', paise: R(400), qtyKg: 100 },
+    { date: '2026-12-02', type: 'husk-sell', paise: R(150), qtyKg: 30 }
+  ]);
+  assert.equal(holding.leftKg, 70, '100 bought, 30 sold = 70 still in stock');
+});
+
+test('husk stock with no husk at all is empty, not broken', () => {
+  const st = calc.huskStock([{ date: '2026-12-01', type: 'sale', paise: R(100) }]);
+  assert.equal(st.isEmpty, true);
+  assert.equal(st.leftKg, 0);
 });
 
 test('husk detail is empty rather than broken when there is no husk', () => {
