@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f5132">
+<meta name="theme-color" content="#050b18">
 <meta name="description" content="Daily running record and P&amp;L for Madhina Rice Mill">
 <title>Madhina Rice Mill &mdash; Daily Record</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
 
@@ -17,7 +17,29 @@
 <header class="app-header">
   <div class="header-inner">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">&#127806;</span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="logo-svg" viewBox="0 0 64 64" focusable="false">
+          <defs>
+            <linearGradient id="lg-cyan" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#3df8d2"/>
+              <stop offset="1" stop-color="#7c6cff"/>
+            </linearGradient>
+            <linearGradient id="lg-gold" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffe58a"/>
+              <stop offset="1" stop-color="#ffb02e"/>
+            </linearGradient>
+          </defs>
+          <circle class="logo-halo" cx="32" cy="32" r="29" fill="none" stroke="rgba(61,248,210,.28)" stroke-width="1"/>
+          <circle class="logo-ring" cx="32" cy="32" r="27" fill="none" stroke="url(#lg-cyan)" stroke-width="2.4" stroke-dasharray="13 9" stroke-linecap="round"/>
+          <circle class="logo-core" cx="32" cy="32" r="19" fill="rgba(61,248,210,.10)" stroke="rgba(61,248,210,.4)" stroke-width="1.1"/>
+          <g class="logo-orbit"><circle cx="32" cy="5" r="2.7" fill="#7c6cff"/><circle cx="32" cy="59" r="2" fill="#3df8d2"/></g>
+          <g class="logo-grain">
+            <path d="M32 15 C41 22 43 35 32 47 C21 35 23 22 32 15 Z" fill="url(#lg-gold)"/>
+            <path d="M32 19 V45" stroke="#0a2a24" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>
+            <path d="M32 27 L37 24 M32 33 L37 30 M32 39 L36 36 M32 27 L27 24 M32 33 L27 30 M32 39 L28 36" stroke="#0a2a24" stroke-width="1.3" stroke-linecap="round" opacity=".45"/>
+          </g>
+        </svg>
+      </span>
       <div class="brand-text">
         <h1>Madhina Rice Mill</h1>
         <p class="brand-sub">Daily running &amp; P&amp;L</p>
@@ -25,15 +47,30 @@
     </div>
 
     <div class="header-actions">
-      <button type="button" class="icon-btn" id="btn-export" title="Download CSV backup">
-        <span aria-hidden="true">&#8681;</span><span class="icon-btn-label">CSV</span>
+      <button type="button" class="icon-btn" id="btn-export" title="Download CSV backup" aria-label="Download CSV backup">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="icon-btn-label">CSV</span>
       </button>
-      <button type="button" class="icon-btn" id="btn-settings" title="Data and settings">
-        <span aria-hidden="true">&#9881;</span><span class="sr-only">Settings</span>
+      <button type="button" class="icon-btn icon-btn--lang" id="btn-lang" title="Language / மொழி" aria-label="Switch language">
+        <svg class="ico ico-spin-slow" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="icon-btn-label" id="btn-lang-label">EN</span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-parent" title="Parents Mode" aria-label="Parents Mode">
+        <svg class="ico ico-pulse" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-settings" title="Data and settings" aria-label="Settings">
+        <svg class="ico ico-spin-slow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5l1.6 1-1.7 3-1.9-.5a7 7 0 01-1.7 1l-.3 2h-3.4l-.3-2a7 7 0 01-1.7-1l-1.9.5-1.7-3 1.6-1a7 7 0 010-2l-1.6-1 1.7-3 1.9.5a7 7 0 011.7-1l.3-2h3.4l.3 2a7 7 0 011.7 1l1.9-.5 1.7 3-1.6 1a7 7 0 010 2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span class="sr-only">Settings</span>
       </button>
     </div>
   </div>
 </header>
+
+<!-- ================= PARENTS MODE BANNER ================= -->
+<div class="parents-banner" id="parents-banner" role="status" hidden>
+  <span class="parents-banner-icon" aria-hidden="true">
+    <svg class="ico ico-pulse" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+  </span>
+  <span class="parents-banner-text" id="parents-banner-text">Parents Mode &middot; View only</span>
+  <button type="button" class="btn btn-small btn-primary parents-exit" id="btn-parent-exit">Exit</button>
+</div>
 
 <main>
 
@@ -76,7 +113,7 @@
   </section>
 
   <!-- ================= QUICK CATEGORY BUTTONS ================= -->
-  <section class="card" aria-labelledby="quick-heading">
+  <section class="card quick-card" id="quick-card" aria-labelledby="quick-heading">
     <div class="card-head">
       <h2 id="quick-heading">Add</h2>
       <p class="card-hint">Tap a type to enter an amount</p>
@@ -656,6 +693,31 @@
         Take a backup regularly.
       </p>
 
+      <div class="settings-section">
+        <h3 class="settings-heading">Language / மொழி</h3>
+        <div class="segmented" id="lang-picker" role="group" aria-label="Language">
+          <button type="button" class="seg-btn is-active" data-lang="en">English</button>
+          <button type="button" class="seg-btn" data-lang="ta">தமிழ்</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h3 class="settings-heading">Parents Mode</h3>
+        <p class="settings-fineprint">
+          A view-only mode to show your records to parents. Add, edit and delete are hidden.
+        </p>
+        <div class="pin-row">
+          <input type="password" id="parent-pin-input" class="pin-input" inputmode="numeric"
+                 maxlength="6" autocomplete="off" placeholder="Exit PIN (optional)" aria-label="Exit PIN">
+          <button type="button" class="btn btn-ghost btn-small" id="btn-save-pin">Save PIN</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="btn-parent-mode">
+          Open Parents Mode
+        </button>
+      </div>
+
+      <hr class="rule">
+
       <button type="button" class="btn btn-primary btn-block" id="btn-backup">Download backup file</button>
       <button type="button" class="btn btn-ghost btn-block" id="btn-export-all">Export all records to CSV</button>
 
@@ -683,11 +745,33 @@
   </div>
 </div>
 
+<!-- ================= PIN PROMPT MODAL ================= -->
+<div class="modal" id="pin-modal" hidden>
+  <div class="modal-backdrop" data-close-pin></div>
+  <div class="modal-sheet modal-sheet--narrow" role="dialog" aria-modal="true" aria-labelledby="pin-title">
+    <div class="modal-grab" aria-hidden="true"></div>
+    <div class="modal-head">
+      <h2 id="pin-title">Exit Parents Mode</h2>
+      <button type="button" class="icon-btn" data-close-pin aria-label="Close">&times;</button>
+    </div>
+    <form id="pin-form" novalidate class="pin-form">
+      <p class="card-hint">Enter the PIN to go back to editing.</p>
+      <input type="password" id="pin-input" class="pin-input pin-input--big" inputmode="numeric"
+             maxlength="6" autocomplete="off" placeholder="PIN" aria-label="PIN">
+      <p class="field-error" id="pin-error" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-pin>Cancel</button>
+        <button type="submit" class="btn btn-primary btn-block">Unlock</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ================= TOAST ================= -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="calc.js?v=12"></script>
-<script src="pdf.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="calc.js?v=15"></script>
+<script src="pdf.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

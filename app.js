@@ -1,5 +1,5 @@
 'use strict';
-var APP_BUILD = 'v12 - 2026-12-16';
+var APP_BUILD = 'v13 - 2026-12-22';
 /*
  * Madhina Rice Mill - app logic
  * -----------------------------
@@ -51,7 +51,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
     draftType: 'sale',
     draftExpenseType: 'Electricity',
     draftCustomName: '',
-    storageOk: true
+    storageOk: true,
+    lang: 'en',              // 'en' | 'ta'
+    parentMode: false        // view-only mode for parents
   };
 
   var storageAvailable = (function () {
@@ -64,6 +66,738 @@ var APP_BUILD = 'v12 - 2026-12-16';
       return false;
     }
   })();
+
+  /* ================================================================ *
+   * Language (English / Tamil)
+   *
+   * English stays the default and every English string stays exactly as
+   * it is. In Tamil mode the text on screen is swapped for the Tamil
+   * text below, and swapped back exactly when English is chosen again.
+   * ================================================================ */
+
+  var KEY_LANG = 'madhina-rice-mill:lang';
+  var KEY_PARENT = 'madhina-rice-mill:parentsMode';
+  var KEY_PIN = 'madhina-rice-mill:parentPin';
+
+  function readPref(key) {
+    if (!storageAvailable) return null;
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function writePref(key, val) {
+    if (!storageAvailable) return;
+    try { window.localStorage.setItem(key, val); } catch (e) { /* private mode */ }
+  }
+
+  var TA_TEXT = {
+    'Madhina Rice Mill': '\u0BAE\u0BA4\u0BBF\u0BA9\u0BBE \u0B85\u0BB0\u0BBF\u0B9A\u0BBF \u0B86\u0BB2\u0BC8',
+    'Daily running & P&L': '\u0BA4\u0BBF\u0BA9\u0B9A\u0BB0\u0BBF \u0BB5\u0BB0\u0BB5\u0BC1-\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1 & \u0BB2\u0BBE\u0BAA\u0BAE\u0BCD',
+    'Daily running & P&amp;L': '\u0BA4\u0BBF\u0BA9\u0B9A\u0BB0\u0BBF \u0BB5\u0BB0\u0BB5\u0BC1-\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1 & \u0BB2\u0BBE\u0BAA\u0BAE\u0BCD',
+    'Today': '\u0B87\u0BA9\u0BCD\u0BB1\u0BC1',
+    "Today's profit / loss": '\u0B87\u0BA9\u0BCD\u0BB1\u0BC8\u0BAF \u0BB2\u0BBE\u0BAA\u0BAE\u0BCD / \u0BA8\u0B9F\u0BCD\u0B9F\u0BAE\u0BCD',
+    'Money in': '\u0BB5\u0BB0\u0BB5\u0BC1',
+    'Money out': '\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1',
+    'Entries': '\u0BAA\u0BA4\u0BBF\u0BB5\u0BC1\u0B95\u0BB3\u0BCD',
+    'Show records from other days': '\u0BAE\u0BB1\u0BCD\u0BB1 \u0BA8\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BA9\u0BCD \u0BAA\u0BA4\u0BBF\u0BB5\u0BC1\u0B95\u0BB3\u0BC8\u0B95\u0BCD \u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1',
+    "Add today's record": '\u0B87\u0BA9\u0BCD\u0BB1\u0BC8\u0BAF \u0BAA\u0BA4\u0BBF\u0BB5\u0BC8\u0B9A\u0BCD \u0B9A\u0BC7\u0BB0\u0BCD',
+    'Add': '\u0B9A\u0BC7\u0BB0\u0BCD',
+    'Tap a type to enter an amount': '\u0BA4\u0BCA\u0B95\u0BC8\u0BAF\u0BC8 \u0B89\u0BB3\u0BCD\u0BB3\u0BBF\u0B9F \u0B92\u0BB0\u0BC1 \u0BB5\u0B95\u0BC8\u0BAF\u0BBF\u0BA9\u0BCD \u0BA4\u0B9F\u0BCD\u0B9F\u0BB5\u0BC1\u0BAE\u0BCD',
+    'Records': '\u0BAA\u0BA4\u0BBF\u0BB5\u0BC1\u0B95\u0BB3\u0BCD',
+    'Stats': '\u0BAA\u0BC1\u0BB3\u0BCD\u0BB3\u0BBF\u0BB5\u0BBF\u0BB5\u0BB0\u0BAE\u0BCD',
+    'Sheet': '\u0B85\u0BB1\u0BBF\u0B95\u0BCD\u0B95\u0BC8',
+    'Lines': '\u0BB5\u0BB0\u0BBF\u0B95\u0BB3\u0BCD',
+    'Share': '\u0BAA\u0B95\u0BBF\u0BB0\u0BCD',
+    'Backup': '\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1\u0BAA\u0BCD \u0BAA\u0BBF\u0BB0\u0BA4\u0BBF',
+    'Later': '\u0BAA\u0BBF\u0BA9\u0BCD\u0BA9\u0BB0\u0BCD',
+    'All': '\u0B85\u0BA9\u0BC8\u0BA4\u0BCD\u0BA4\u0BC1\u0BAE\u0BCD',
+    'Expenses': '\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1\u0B95\u0BB3\u0BCD',
+    'Show older records': '\u0BAA\u0BB4\u0BC8\u0BAF \u0BAA\u0BA4\u0BBF\u0BB5\u0BC1\u0B95\u0BB3\u0BC8\u0B95\u0BCD \u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1',
+    'Profit & Loss': '\u0BB2\u0BBE\u0BAA\u0BAE\u0BCD & \u0BA8\u0B9F\u0BCD\u0B9F\u0BAE\u0BCD',
+    'Profit &amp; Loss': '\u0BB2\u0BBE\u0BAA\u0BAE\u0BCD & \u0BA8\u0B9F\u0BCD\u0B9F\u0BAE\u0BCD',
+    'Yesterday': '\u0BA8\u0BC7\u0BB1\u0BCD\u0BB1\u0BC1',
+    'This month': '\u0B87\u0BA8\u0BCD\u0BA4 \u0BAE\u0BBE\u0BA4\u0BAE\u0BCD',
+    'Last month': '\u0B95\u0B9F\u0BA8\u0BCD\u0BA4 \u0BAE\u0BBE\u0BA4\u0BAE\u0BCD',
+    '7 days': '7 \u0BA8\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD',
+    'From': '\u0B87\u0BB0\u0BC1\u0BA8\u0BCD\u0BA4\u0BC1',
+    'To': '\u0BB5\u0BB0\u0BC8',
+    'Net result': '\u0BA8\u0BBF\u0B95\u0BB0 \u0BAE\u0BC1\u0B9F\u0BBF\u0BB5\u0BC1',
+    'Revenue': '\u0BB5\u0BB0\u0BC1\u0BB5\u0BBE\u0BAF\u0BCD',
+    'Costs': '\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1\u0B95\u0BB3\u0BCD',
+    'Total in': '\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0BB5\u0BB0\u0BB5\u0BC1',
+    'Total out': '\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0B9A\u0BC6\u0BB2\u0BB5\u0BC1',
+    'Rice mill sales': '\u0B85\u0BB0\u0BBF\u0B9A\u0BBF \u0B86\u0BB2\u0BC8 \u0BB5\u0BBF\u0BB1\u0BCD\u0BAA\u0BA9\u0BC8',
+    'Husk sold': '\u0B89\u0BAE\u0BBF \u0BB5\u0BBF\u0BB1\u0BCD\u0BAA\u0BA9\u0BC8',
+    'Oil cake sold': '\u0BAA\u0BC1\u0BA3\u0BCD\u0BA3\u0BBE\u0B95\u0BCD\u0B95\u0BC1 \u0BB5\u0BBF\u0BB1\u0BCD\u0BAA\u0BA9\u0BC8',
+    'Husk bought': '\u0B89\u0BAE\u0BBF \u0BB5\u0BBE\u0B99\u0BCD\u0B95\u0BC1\u0BA4\u0BB2\u0BCD',
+    'Sales': '\u0BB5\u0BBF\u0BB1\u0BCD\u0BAA\u0BA9\u0BC8',
+    'Husk sale': '\u0B89\u0BAE\u0BBF \u0BB5\u0BBF\u0BB1\u0BCD\u0BAA\u0BA9\u0BC8',
+    'Oil cake': '\u0BAA\u0BC1\u0BA3\u0BCD\u0BA3\u0BBE\u0B95\u0BCD\u0B95\u0BC1',
+    'Husk buy': '\u0B89\u0BAE\u0BBF \u0BB5\u0BBE\u0B99\u0BCD\u0B95\u0BC1\u0BA4\u0BB2\u0BCD',
+    'Expense': '\u0B9A\u0BC6\u0BB2\u0BB5\u0BC1',
+    'Statistics': 'புள்ளிவிவரங்கள்',
+    'Previous month': 'முந்தைய மாதம்',
+    'Next month': 'அடுத்த மாதம்',
+    'Where money went': 'பணம் எங்கே சென்றது',
+    'Where money came from': 'பணம் எங்கிருந்து வந்தது',
+    'No records in this month yet.': 'இந்த மாதத்தில் இன்னும் பதிவுகள் இல்லை.',
+    'Vs last month': 'கடந்த மாதத்துடன்',
+    'Day by day': 'நாள் வாரியாக',
+    'No entries in this month yet.': 'இந்த மாதத்தில் இன்னும் பதிவுகள் இல்லை.',
+    'Best and quietest days': 'சிறந்த மற்றும் அமைதியான நாட்கள்',
+    'Last 6 months': 'கடந்த 6 மாதங்கள்',
+    '6 months': '6 மாதங்கள்',
+    'Net profit each month. Taller is better; a red bar is a loss.': 'ஒவ்வொரு மாத லாபமும். உயரமான கம்பி சிறந்தது; சிவப்பு கம்பி நட்டம்.',
+    'Report by line': 'வரி வாரியான அறிக்கை',
+    'The mill earns in three separate ways. Each one gets its own profit and loss, so you can see which is actually working.': 'ஆலை மூன்று வழிகளில் வருமானம் ஈட்டுகிறது. ஒவ்வொன்றுக்கும் தனி லாபம்-நட்டம் உண்டு.',
+    'Compare': 'ஒப்பிடு',
+    'Share of profit': 'லாபப் பங்கு',
+    'How this adds up': 'இது எப்படி கூடுகிறது',
+    'Husk — bought vs sold': 'உமி — வாங்கியது மற்றும் விற்றது',
+    'Husk stock — all time': 'உமி இருப்பு — மொத்தம்',
+    'Share a line report': 'வரி அறிக்கையைப் பகிர்',
+    'Rice': 'அரிசி',
+    'Husk': 'உமி',
+    'All three': 'மூன்றும்',
+    'Husk detail': 'உமி விவரம்',
+    'Share this report': 'இந்த அறிக்கையைப் பகிர்',
+    'Share a PDF report': 'PDF அறிக்கையைப் பகிர்',
+    'Last 7 days': 'கடந்த 7 நாட்கள்',
+    'Last 30 days': 'கடந்த 30 நாட்கள்',
+    'Everything': 'அனைத்தும்',
+    'Share PDF': 'PDF பகிர்',
+    'Spreadsheet': 'விரிதாள்',
+    'A CSV opens in Excel or Google Sheets, for the accountant.': 'CSV கணக்காளருக்கு Excel அல்லது Google Sheets இல் திறக்கும்.',
+    'Download CSV for the same dates': 'இதே தேதிகளுக்கு CSV பதிவிறக்கம்',
+    'Monthly statement': 'மாதாந்திர அறிக்கை',
+    'Tap any day to see everything recorded that day.': 'அந்த நாளின் அனைத்தையும் பார்க்க நாளைத் தட்டவும்.',
+    'Monthly Profit & Loss Statement': 'மாதாந்திர லாபம் & நட்ட அறிக்கை',
+    'Monthly Profit &amp; Loss Statement': 'மாதாந்திர லாபம் & நட்ட அறிக்கை',
+    'Date': 'தேதி',
+    'Net': 'நிகரம்',
+    'Add record': 'பதிவு சேர்',
+    'Edit record': 'பதிவைத் திருத்து',
+    'Type': 'வகை',
+    'Kind of expense': 'செலவு வகை',
+    'Name it': 'பெயரிடு',
+    '(yours)': '(உங்களது)',
+    'Saved as its own line in the report.': 'அறிக்கையில் தனி வரியாகச் சேமிக்கப்படும்.',
+    'Quantity': 'அளவு',
+    'Rate': 'விலை',
+    'per kg': 'ஒரு கி.கி',
+    'Amount': 'தொகை',
+    'Amount (calculated)': 'தொகை (கணக்கிடப்பட்டது)',
+    'Note': 'குறிப்பு',
+    '(optional)': '(விருப்பம்)',
+    'Delete': 'நீக்கு',
+    'Save': 'சேமி',
+    'Update': 'புதுப்பி',
+    'Day': 'நாள்',
+    'Share this day': 'இந்த நாளைப் பகிர்',
+    'Data': 'தரவு',
+    'Records are saved on this device only. Nothing is uploaded. Take a backup regularly.': 'பதிவுகள் இந்த சாதனத்தில் மட்டுமே சேமிக்கப்படும். எதுவும் பதிவேற்றப்படாது. தொடர்ந்து காப்புப் பிரதி எடுக்கவும்.',
+    'Parents Mode': 'பெற்றோர் பயன்முறை',
+    'A view-only mode to show your records to parents. Add, edit and delete are hidden.': 'பெற்றோருக்கு பதிவுகளைக் காட்ட பார்வை மட்டும் பயன்முறை. சேர், திருத்து, நீக்கு மறைக்கப்படும்.',
+    'Save PIN': 'PIN சேமி',
+    'Open Parents Mode': 'பெற்றோர் பயன்முறையைத் திற',
+    'Download backup file': 'காப்புப் பிரதி கோப்பை பதிவிறக்கு',
+    'Export all records to CSV': 'அனைத்து பதிவுகளையும் CSV ஆக ஏற்றுமதி',
+    'Restore from backup': 'காப்புப் பிரதியிலிருந்து மீட்டெடு',
+    'Check for a new version': 'புதிய பதிப்பைச் சரிபார்',
+    'Delete all records': 'அனைத்து பதிவுகளையும் நீக்கு',
+    'This cannot be undone. Download a backup first.': 'இதை மீட்டெடுக்க முடியாது. முதலில் காப்புப் பிரதி எடுக்கவும்.',
+    'Close': 'மூடு',
+    'Exit Parents Mode': 'பெற்றோர் பயன்முறையிலிருந்து வெளியேறு',
+    'Enter the PIN to go back to editing.': 'திருத்தத்திற்குத் திரும்ப PIN ஐ உள்ளிடவும்.',
+    'Cancel': 'ரத்து',
+    'Unlock': 'திற',
+    'Profit today': 'இன்று லாபம்',
+    'Loss today': 'இன்று நட்டம்',
+    'Break even today': 'இன்று சமநிலை',
+    'No records yet today': 'இன்று இன்னும் பதிவு இல்லை',
+    'Nothing recorded yet.': 'இன்னும் எதுவும் பதிவு செய்யப்படவில்லை.',
+    'Net for the day': 'நாளின் நிகரம்',
+    'Quantity moved': 'நகர்ந்த அளவு',
+    'Nothing recorded': 'எதுவும் பதிவு இல்லை',
+    'Bought': 'வாங்கியது',
+    'Sold': 'விற்றது',
+    'Kept': 'மீதம்',
+    'Buying rate': 'வாங்கும் விலை',
+    'Selling rate': 'விற்கும் விலை',
+    'Profit per 1 kg': 'ஒரு கி.கி லாபம்',
+    'Bought kg': 'வாங்கிய கி.கி',
+    'Bought Rs': 'வாங்கிய ரூ.',
+    'Buy rate': 'வாங்கும் விலை',
+    'Sold kg': 'விற்ற கி.கி',
+    'Sold Rs': 'விற்ற ரூ.',
+    'Sell rate': 'விற்கும் விலை',
+    'Kept Rs': 'மீத ரூ.',
+    'TOTAL': 'மொத்தம்',
+    'Still in stock': 'இருப்பில் உள்ளது',
+    'Shortfall': 'பற்றாக்குறை',
+    'Saved': 'சேமிக்கப்பட்டது',
+    'Language / மொழி': 'Language / மொழி',
+    'Search a note, a name or an amount': 'குறிப்பு, பெயர் அல்லது தொகையைத் தேடு',
+    'Exit PIN (optional)': 'வெளியேறும் PIN (விருப்பம்)',
+    'e.g. Diesel, Tractor hire': 'எ.கா. டீசல், டிராக்டர் வாடகை',
+    'e.g. tractor hire': 'எ.கா. டிராக்டர் வாடகை',
+    'Parents Mode · View only': 'பெற்றோர் பயன்முறை · பார்வை மட்டும்',
+    'Exit': 'வெளியேறு',
+    'Parents Mode on - view only': 'பெற்றோர் பயன்முறை இயக்கத்தில் - பார்வை மட்டும்',
+    'Parents Mode closed': 'பெற்றோர் பயன்முறை மூடப்பட்டது',
+    'Exit PIN saved': 'வெளியேறும் PIN சேமிக்கப்பட்டது',
+    'Exit PIN removed': 'வெளியேறும் PIN நீக்கப்பட்டது',
+    'PIN must be 4 to 6 digits': 'PIN 4 முதல் 6 இலக்கங்கள் இருக்க வேண்டும்',
+    'Wrong PIN. Try again.': 'தவறான PIN. மீண்டும் முயற்சிக்கவும்.',
+    'View only in Parents Mode': 'பெற்றோர் பயன்முறையில் பார்வை மட்டும்',
+    'CSV downloaded': 'CSV பதிவிறக்கப்பட்டது',
+    'Backup downloaded': 'காப்புப் பிரதி பதிவிறக்கப்பட்டது',
+    'PDF shared': 'PDF பகிரப்பட்டது',
+    'PDF saved to downloads': 'PDF பதிவிறக்கங்களில் சேமிக்கப்பட்டது',
+    'Saved to downloads': 'பதிவிறக்கங்களில் சேமிக்கப்பட்டது',
+    'Shared': 'பகிரப்பட்டது',
+    'All records exported': 'அனைத்து பதிவுகளும் ஏற்றுமதி செய்யப்பட்டன',
+    'All records deleted': 'அனைத்து பதிவுகளும் நீக்கப்பட்டன',
+    'Statement downloaded': 'அறிக்கை பதிவிறக்கப்பட்டது',
+    'no husk yet': 'இன்னும் உமி இல்லை',
+    'adds up': 'கூடுகிறது',
+    'does not add up': 'கூடவில்லை',
+    /* static sentences rebuilt or shown on demand */
+    'Profit & Loss calculation': 'லாபம் & நட்ட கணக்கீடு',
+    'Money in (revenue)': 'வரவு (வருவாய்)',
+    'Money out (costs)': 'செலவு (செலவுகள்)',
+    'Net profit': 'நிகர லாபம்',
+    'Husk trade': 'உமி வணிகம்',
+    'Best day': 'சிறந்த நாள்',
+    'Quietest day': 'அமைதியான நாள்',
+    'Average per day': 'நாள் சராசரி',
+    'Average / day': 'சராசரி / நாள்',
+    'Days worked': 'வேலை செய்த நாட்கள்',
+    'Net P&L': 'நிகர லாபம்/நட்டம்',
+    'Expenses by kind': 'வகை வாரியான செலவுகள்',
+    'No records yet. Tap + to add the first one.': 'இன்னும் பதிவுகள் இல்லை. முதல் பதிவைச் சேர்க்க + தட்டவும்.',
+    'No record matches that search.': 'அந்தத் தேடலுக்கு பொருந்தும் பதிவு இல்லை.',
+    'No records match. Try a different word or filter.': 'பொருந்தும் பதிவுகள் இல்லை. வேறு வார்த்தை அல்லது வடிகட்டியை முயற்சிக்கவும்.',
+    'current': 'தற்போதைய',
+    'Open in Stats': 'புள்ளிவிவரங்களில் திற',
+    'Share this month': 'இந்த மாதத்தைப் பகிர்',
+    'no last month': 'கடந்த மாதம் இல்லை',
+    'no change': 'மாற்றம் இல்லை',
+    'up': 'உயர்வு',
+    'down': 'வீழ்ச்சி',
+    'same': 'சமம்',
+    'The net is the same as last month.': 'நிகரம் கடந்த மாதத்தைப் போலவே உள்ளது.',
+    'Last month ended at zero, so there is no percentage to give.': 'கடந்த மாதம் பூஜ்யத்தில் முடிந்தது, சதவீதம் கணக்கிட முடியாது.',
+    'No days recorded this month.': 'இந்த மாதத்தில் நாட்கள் எதுவும் பதிவாகவில்லை.',
+    'See the days': 'நாட்களைப் பார்',
+    'The three lines cancel out this month, so there is no share to show.': 'இந்த மாதம் மூன்று வரிகளும் சமநிலையில் உள்ளன, பங்கு காட்ட எதுவும் இல்லை.',
+    'Net for the month': 'மாத நிகரம்',
+    'shared': 'பொது',
+    'These figures do not reconcile. Please send a backup file so this can be checked.': 'இந்த எண்கள் பொருந்தவில்லை. சரிபார்க்க காப்புப் பிரதி கோப்பை அனுப்பவும்.',
+    'No husk bought or sold yet, so there is no stock to show.': 'இன்னும் உமி வாங்கவும் இல்லை விற்கவும் இல்லை, எனவே இருப்பு காட்ட எதுவும் இல்லை.',
+    'in stock': 'இருப்பில்',
+    'from stock': 'இருப்பிலிருந்து',
+    'all sold': 'அனைத்தும் விற்றது',
+    'one PDF each': 'ஒவ்வொன்றும் ஒரு PDF',
+    'Profit / kg': 'லாபம் / கி.கி',
+    'Profit on sold': 'விற்பனை லாபம்',
+    'No husk bought or sold this month.': 'இந்த மாதம் உமி வாங்கவும் இல்லை விற்கவும் இல்லை.',
+    'No records between those dates. Choose a wider range.': 'அந்த தேதிகளுக்கு இடையே பதிவுகள் இல்லை. பெரிய காலத்தைத் தேர்ந்தெடு.',
+    'Preparing...': 'தயாராகிறது...',
+    'Checking...': 'சரிபார்க்கிறது...',
+    'There is nothing to share in that range.': 'அந்த காலத்தில் பகிர எதுவும் இல்லை.',
+    'Could not build the PDF': 'PDF உருவாக்க முடியவில்லை',
+    'Could not refresh': 'புதுப்பிக்க முடியவில்லை',
+    'Reloading the newest version...': 'புதிய பதிப்பு மீண்டும் ஏற்றப்படுகிறது...',
+    'This browser cannot refresh the app itself - close and reopen it': 'இந்த உலாவி செயலியைத் தானாக புதுப்பிக்க முடியாது - மூடி மீண்டும் திறக்கவும்',
+    'net': 'நிகரம்',
+    'last saved': 'கடைசி சேமிப்பு',
+    'saved': 'சேமிக்கப்பட்டது',
+    'Other': 'மற்றவை',
+    'Version': 'பதிப்பு',
+    'Quantity × Rate': 'அளவு × விலை',
+    'Your own expense name': 'உங்கள் சொந்த செலவு பெயர்',
+    'Everything bought has been sold - nothing left in the godown.': 'வாங்கிய அனைத்தும் விற்றுவிட்டது - குடோனில் எதுவும் மீதமில்லை.',
+    'These records live only on this phone. Download a backup so they can never be lost.': 'இந்த பதிவுகள் இந்த போனில் மட்டுமே உள்ளன. இழக்காமல் இருக்க காப்புப் பிரதியை பதிவிறக்கவும்.',
+    'Warning: this browser is blocking storage. Records will disappear when the page closes. Take a backup now.': 'எச்சரிக்கை: இந்த உலாவி சேமிப்பைத் தடுக்கிறது. பக்கம் மூடப்பட்டால் பதிவுகள் மறையும். இப்போது காப்புப் பிரதி எடுக்கவும்.',
+    'Storage is blocked - take a backup after entering records': 'சேமிப்பு தடுக்கப்பட்டுள்ளது - பதிவுகளை உள்ளிட்ட பின் காப்புப் பிரதி எடுக்கவும்',
+    'Really delete everything? This is permanent.': 'எல்லாவற்றையும் உண்மையில் நீக்கவா? இது நிரந்தரம்.',
+    'Please choose a valid date': 'சரியான தேதியைத் தேர்ந்தெடுக்கவும்',
+    'Enter the quantity': 'அளவை உள்ளிடவும்',
+    'Use numbers only, e.g. 1250 or 1250.5': 'எண்கள் மட்டும், எ.கா. 1250 அல்லது 1250.5',
+    'Enter the rate per kg': 'ஒரு கி.கி விலையை உள்ளிடவும்',
+    'Use numbers only, e.g. 12.50': 'எண்கள் மட்டும், எ.கா. 12.50',
+    'Quantity and rate give an amount of zero': 'அளவும் விலையும் சேர்ந்து பூஜ்ய தொகையைத் தருகிறது',
+    'Enter an amount': 'தொகையை உள்ளிடவும்',
+    'Use numbers only, e.g. 1250 or 1250.50': 'எண்கள் மட்டும், எ.கா. 1250 அல்லது 1250.50',
+    'Amount must be more than zero': 'தொகை பூஜ்யத்தை விட அதிகமாக இருக்க வேண்டும்',
+    'That amount looks too large': 'இந்த தொகை மிக அதிகமாக உள்ளது',
+    'Type a name for this expense, or pick another kind': 'இந்த செலவுக்கு பெயர் தட்டவும் அல்லது வேறு வகையைத் தேர்ந்தெடுக்கவும்',
+    'Saved for now, but this device could not store it': 'இப்போதைக்கு சேமிக்கப்பட்டது, ஆனால் இந்த சாதனத்தால் சேமிக்க முடியவில்லை',
+    'That file is not a valid backup': 'அந்த கோப்பு சரியான காப்புப் பிரதி அல்ல',
+    'No usable records found in that file': 'அந்த கோப்பில் பயன்படும் பதிவுகள் இல்லை',
+    'Could not read that file': 'அந்த கோப்பை படிக்க முடியவில்லை',
+    'The From date is after the To date': 'தொடக்க தேதி முடிவு தேதிக்கு பின் உள்ளது',
+    'No records in this period': 'இந்த காலத்தில் பதிவுகள் இல்லை',
+    'No records in that range': 'அந்த காலத்தில் பதிவுகள் இல்லை',
+    'No records to export': 'ஏற்றுமதி செய்ய பதிவுகள் இல்லை',
+    'No records to back up': 'காப்புப் பிரதி எடுக்க பதிவுகள் இல்லை',
+    'There is nothing to delete': 'நீக்க எதுவும் இல்லை',
+    'Record deleted': 'பதிவு நீக்கப்பட்டது',
+    'Record restored': 'பதிவு மீட்டெடுக்கப்பட்டது',
+    'Record updated': 'பதிவு புதுப்பிக்கப்பட்டது',
+    /* short day and month names */
+    'Sun': 'ஞாயிறு', 'Mon': 'திங்கள்', 'Tue': 'செவ்வாய்', 'Wed': 'புதன்',
+    'Thu': 'வியாழன்', 'Fri': 'வெள்ளி', 'Sat': 'சனி',
+    'Jan': 'ஜனவரி', 'Feb': 'பிப்ரவரி', 'Mar': 'மார்ச்', 'Apr': 'ஏப்ரல்',
+    'May': 'மே', 'Jun': 'ஜூன்', 'Jul': 'ஜூலை', 'Aug': 'ஆகஸ்ட்',
+    'Sep': 'செப்டம்பர்', 'Oct': 'அக்டோபர்', 'Nov': 'நவம்பர்',     'Dec': 'டிசம்பர்',
+    /* static labels, expense kinds, business lines */
+    'All records': 'அனைத்து பதிவுகள்',
+    'Settings': 'அமைப்புகள்',
+    'English': 'ஆங்கிலம்',
+    'Print / PDF': 'அச்சிடு / PDF',
+    'Report by business line': 'வணிக வரி வாரியான அறிக்கை',
+    'Share a report': 'அறிக்கையைப் பகிர்',
+    'Signature: ______________________': 'கையொப்பம்: ______________________',
+    'Day by day records for the month': 'மாதத்தின் நாள் வாரியான பதிவுகள்',
+    'Every record, newest first, grouped by month. Tap one to edit or delete it.': 'ஒவ்வொரு பதிவும், புதியது முதலில், மாதம் வாரியாக. திருத்த அல்லது நீக்க அதைத் தட்டவும்.',
+    'Husk bought and sold, day by day': 'உமி வாங்கியது மற்றும் விற்றது, நாள் வாரியாக',
+    'Across every record, not just this month: what was bought, what was sold, and what is still in the godown.': 'இந்த மாதம் மட்டுமின்றி அனைத்து பதிவுகளிலும்: எது வாங்கப்பட்டது, எது விற்கப்பட்டது, எது இன்னும் குடோனில் உள்ளது.',
+    'Buying and selling are kept apart on purpose. Buying cheap and selling dear are different wins, and a single net figure hides both.': 'வாங்குவதும் விற்பதும் வேண்டுமென்றே தனியாக வைக்கப்பட்டுள்ளன. மலிவாக வாங்குவதும் விலைக்கு விற்பதும் வெவ்வேறு வெற்றிகள்; ஒரே நிகர எண் இரண்டையும் மறைக்கும்.',
+    'Pick a line, check the figures, then share or save its PDF.': 'ஒரு வரியைத் தேர்ந்தெடு, எண்களைச் சரிபார், பின் அதன் PDF ஐப் பகிர் அல்லது சேமி.',
+    'Pick any dates, check the preview, then share the PDF on WhatsApp or save it. Nothing is uploaded - the file is built on this phone.': 'எந்த தேதிகளையும் தேர்ந்தெடு, முன்னோட்டத்தைச் சரிபார், பின் PDF ஐ WhatsApp இல் பகிர் அல்லது சேமி. எதுவும் பதிவேற்றப்படாது - கோப்பு இந்த போனில் தயாராகிறது.',
+    'All amounts in Indian Rupees. Records kept on a single device; figures are as entered.': 'அனைத்து தொகைகளும் இந்திய ரூபாயில். பதிவுகள் ஒரே சாதனத்தில்; எண்கள் உள்ளிட்டபடி.',
+    'kg': 'கி.கி',
+    'Diesel': 'டீசல்',
+    'Electricity': 'மின்சாரம்',
+    'Mechanic': 'மெக்கானிக்',
+    'Service': 'சேவை',
+    'Travel': 'பயணம்',
+    'Tractor hire': 'டிராக்டர் வாடகை',
+    'Paddy milled and sold': 'நெல் அரைத்து விற்பனை',
+    'Rice husk sold': 'அரிசி உமி விற்பனை',
+    'Coconut oil cake sold': 'தேங்காய் புண்ணாக்கு விற்பனை',
+    'Money out: no money is paid out for oil cake on its own.': 'செலவு: புண்ணாக்குக்கு தனியாக பணம் எதுவும் செலவிடப்படுவதில்லை.'
+  };
+
+  /* Same map, with runs of whitespace collapsed, for multiline HTML text. */
+  var TA_NORM = {};
+  Object.keys(TA_TEXT).forEach(function (k) {
+    var nk = k.replace(/\s+/g, ' ').trim();
+    if (!Object.prototype.hasOwnProperty.call(TA_NORM, nk)) TA_NORM[nk] = TA_TEXT[k];
+  });
+
+  /* English patterns with numbers inside, translated by shape. */
+  var TA_RULES = [
+    [/^(\d+) records? in total$/, '$1 பதிவுகள் மொத்தம்'],
+    [/^(\d+) shown$/, '$1 காட்டப்படுகிறது'],
+    [/^(\d+) records?$/, '$1 பதிவுகள்'],
+    [/^(\d+) record on another day — see below$/, 'வேறொரு நாளில் 1 பதிவு உள்ளது — கீழே பார்க்கவும்'],
+    [/^(\d+) records on other days — see below$/, 'மற்ற நாட்களில் $1 பதிவுகள் உள்ளன — கீழே பார்க்கவும்'],
+    [/^(\d+) entries?$/, '$1 பதிவுகள்'],
+    [/^(\d+) days?$/, '$1 நாட்கள்'],
+    [/^Margin ([\d.]+)%$/, 'விகிதம் $1%'],
+    [/^Profit margin ([\d.]+)% of revenue$/, 'லாப விகிதம் வருவாயில் $1%'],
+    [/^Loss margin ([\d.]+)% of revenue$/, 'நட்ட விகிதம் வருவாயில் $1%'],
+    [/^Show older records \((\d+) more months?\)$/, 'பழைய பதிவுகளைக் காட்டு ($1 மாதங்கள் மேலும்)'],
+    [/^Found in (\d+) months?$/, '$1 மாதங்களில் கிடைத்தது'],
+    [/^Across (\d+) months? - newest first$/, '$1 மாதங்களில் - புதியது முதலில்'],
+    [/^Records \((\d+)\)$/, 'பதிவுகள் ($1)'],
+    [/^\+ (\d+) more · open the day$/, '+ $1 மேலும் · நாளைத் திற'],
+    [/^\+ 1 more day in the PDF$/, '+ PDF இல் 1 நாள் மேலும்'],
+    [/^Version (.+)$/, 'பதிப்பு $1']
+  ];
+
+  /* Attribute text (placeholders, labels). */
+  var TA_ATTR = {
+    'Download CSV backup': 'CSV காப்புப் பிரதியை பதிவிறக்கு',
+    'Switch language': 'மொழியை மாற்று',
+    'Data and settings': 'தரவு மற்றும் அமைப்புகள்',
+    'Clear search': 'தேடலை அழி',
+    'Search records': 'பதிவுகளைத் தேடு',
+    'Screen': 'திரை',
+    'Report period': 'அறிக்கை காலம்',
+    'What to chart': 'வரைபடம்',
+    'Choose month': 'மாதத்தைத் தேர்ந்தெடு',
+    'View': 'பார்வை',
+    'Language': 'மொழி',
+    'Previous day': 'முந்தைய நாள்',
+    'Next day': 'அடுத்த நாள்',
+    'Add a record': 'பதிவு சேர்',
+    'Exit PIN': 'வெளியேறும் PIN',
+    'Download this month as a spreadsheet': 'இந்த மாதத்தை விரிதாளாக பதிவிறக்கு'
+  };
+
+  /* ---------------------------------------------------------------- *
+   * Dates and dynamic sentences
+   *
+   * Numbers, money and dates inside a sentence are lifted out, so one
+   * pattern covers every value: '3 records' and '12 records' share a key.
+   * ---------------------------------------------------------------- */
+
+  var TA_DOW = {
+    Sun: 'ஞாயிறு', Mon: 'திங்கள்', Tue: 'செவ்வாய்', Wed: 'புதன்',
+    Thu: 'வியாழன்', Fri: 'வெள்ளி', Sat: 'சனி'
+  };
+
+  var TA_MONTHS = {
+    Jan: 'ஜனவரி', Feb: 'பிப்ரவரி', Mar: 'மார்ச்', Apr: 'ஏப்ரல்', May: 'மே', Jun: 'ஜூன்',
+    Jul: 'ஜூலை', Aug: 'ஆகஸ்ட்', Sep: 'செப்டம்பர்', Oct: 'அக்டோபர்', Nov: 'நவம்பர்', Dec: 'டிசம்பர்',
+    January: 'ஜனவரி', February: 'பிப்ரவரி', March: 'மார்ச்', April: 'ஏப்ரல்', June: 'ஜூன்',
+    July: 'ஜூலை', August: 'ஆகஸ்ட்', September: 'செப்டம்பர்', October: 'அக்டோபர்',
+    November: 'நவம்பர்', December: 'டிசம்பர்'
+  };
+
+  var TA_MON_ABBR = 'Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec';
+  var TA_MON_FULL = 'January|February|March|April|May|June|July|August|September|October|November|December';
+  var TA_DOW_ABBR = 'Sun|Mon|Tue|Wed|Thu|Fri|Sat';
+
+  var TA_TOKEN_SRC = [
+    '(?:' + TA_DOW_ABBR + '), \\d{1,2} (?:' + TA_MON_ABBR + ') \\d{4} (?:to|–) (?:' + TA_DOW_ABBR + '), \\d{1,2} (?:' + TA_MON_ABBR + ') \\d{4}',
+    '(?:' + TA_MON_FULL + ') \\d{4} \\(to \\d{1,2} (?:' + TA_MON_ABBR + ')\\)',
+    '(?:' + TA_DOW_ABBR + '), \\d{1,2} (?:' + TA_MON_ABBR + ')(?: \\d{4})?',
+    '\\d{1,2} (?:' + TA_MON_ABBR + ')(?: \\d{4})?',
+    '(?:' + TA_MON_FULL + ') \\d{4}',
+    '[+\\-]?₹[\\d,]+(?:\\.\\d+)?',
+    '[+\\-]?,?\\d[\\d,]*(?:\\.\\d+)?'
+  ].join('|');
+
+  function taTokenize(text) {
+    var re = new RegExp(TA_TOKEN_SRC, 'g');
+    var tokens = [];
+    var masked = text.replace(re, function (m) { tokens.push(m); return '\u0001'; });
+    return { masked: masked, tokens: tokens };
+  }
+
+  /** Translate a date, month, date range or plain value token. */
+  function taDateToken(tok) {
+    if (tok.indexOf(' to ') > -1 || tok.indexOf(' – ') > -1) {
+      var parts = tok.split(/ (?:to|–) /);
+      return taDateToken(parts[0]) + ' முதல் ' + taDateToken(parts[1]) + ' வரை';
+    }
+    var mr = /^(.*) \(to (\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\)$/.exec(tok);
+    if (mr) return taDateToken(mr[1]) + ' (' + mr[2] + ' ' + TA_MONTHS[mr[3]] + ' வரை)';
+    if (!/[A-Za-z]/.test(tok)) return tok;
+    return tok
+      .replace(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b/g, function (m) { return TA_DOW[m]; })
+      .replace(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/g,
+        function (m) { return TA_MONTHS[m]; })
+      .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g,
+        function (m) { return TA_MONTHS[m]; });
+  }
+
+  /** English sentence with {} markers -> Tamil sentence ({} or {0} order). */
+  var TA_TPL_LIST = [
+    ['{}: {}', '{}: {}'],
+    ['{}: {} ({} record)', '{}: {} ({} பதிவு)'],
+    ['{}: {} ({} records)', '{}: {} ({} பதிவுகள்)'],
+    ['Generated {}', 'உருவாக்கப்பட்டது: {}'],
+    ['Open everything recorded on {}', '{} அன்று பதிவான அனைத்தையும் திற'],
+    ['Open the full report for {}', '{} முழு அறிக்கையையும் திற'],
+    ['Ready to share {}', '{} பகிரத் தயார்'],
+    ['{} per working day', '{} ஒரு வேலை நாளுக்கு'],
+    ['{} per working day · {} records', '{} ஒரு வேலை நாளுக்கு · {} பதிவுகள்'],
+    ['bought at {}/kg, sold at {}/kg → profit {} per kg; on {} kg sold = {}',
+      '{0}/கி.கி விலையில் வாங்கி, {1}/கி.கி விலையில் விற்றது → ஒரு கி.கி லாபம் {2}; விற்ற {3} கி.கி = {4}'],
+    ['No records in {}. Choose another month.', '{} இல் பதிவுகள் இல்லை. வேறு மாதத்தைத் தேர்ந்தெடு.'],
+    ['No records for {}.', '{} இல் பதிவுகள் இல்லை.'],
+    ['No records in {}', '{} இல் பதிவுகள் இல்லை'],
+    ['{} compared with {}.', '{} உடன் {} ஒப்பிடப்பட்டது.'],
+    ['{} has nothing to compare with - {} has no records.',
+      '{} ஒப்பிட எதுவும் இல்லை - {} இல் பதிவுகள் இல்லை.'],
+    ['was {}', 'முந்தையது {}'],
+    ['The net is {}% higher than last month.', 'நிகரம் கடந்த மாதத்தை விட {}% அதிகம்.'],
+    ['The net is {}% lower than last month.', 'நிகரம் கடந்த மாதத்தை விட {}% குறைவு.'],
+    ['{}-month total {}', '{} மாத மொத்தம் {}'],
+    ['{}-month total {} · best month {} {}', '{} மாத மொத்தம் {} · சிறந்த மாதம் {} {}'],
+    ['No money went out in {}.', '{} இல் பணம் எதுவும் செல்லவில்லை.'],
+    ['No money came in in {}.', '{} இல் பணம் எதுவும் வரவில்லை.'],
+    ['{} kg', '{} கி.கி'],
+    ['{} kg × {}/kg', '{} கி.கி × {}/கி.கி'],
+    ['{}/kg', '{}/கி.கி'],
+    ['{}/kg spread', '{}/கி.கி வேறுபாடு'],
+    ['{} entry', '{} பதிவு'],
+    ['{} kg husk sold', '{} கி.கி உமி விற்பனை'],
+    ['{} kg husk bought', '{} கி.கி உமி வாங்கியது'],
+    ['{} kg oil cake sold', '{} கி.கி புண்ணாக்கு விற்பனை'],
+    ['about {}/kg', 'சுமார் {}/கி.கி'],
+    ['On {} kg sold', '{} கி.கி விற்பனையில்'],
+    ['Profit {} per kg · {} on {} kg sold', 'ஒரு கி.கி லாபம் {0} · {2} கி.கி விற்பனையில் {1}'],
+    ['{} of {}', '{} / {}'],
+    ['Share of the {} the three lines made between them - before shared expenses.',
+      'மூன்று வரிகள் சேர்ந்து ஈட்டிய {} இல் பங்கு - பொதுச் செலவுகளுக்கு முன்.'],
+    ['The three lines kept {}. Take away the shared expenses of {} and you get {} - the same net the Records and Sheet tabs show.',
+      'மூன்று வரிகள் சேர்த்து வைத்தது {0}. பொதுச் செலவு {1} ஐக் கழித்தால் {2}. இதுவே பதிவுகள் மற்றும் அறிக்கை திரைகளின் நிகரம்.'],
+    ['No husk bought or sold in {}.', '{} இல் உமி வாங்கவும் இல்லை விற்கவும் இல்லை.'],
+    ['No husk bought or sold in {}', '{} இல் உமி வாங்கவும் இல்லை விற்கவும் இல்லை'],
+    ['Nothing recorded in {}', '{} இல் எதுவும் பதிவாகவில்லை'],
+    ['{} kg is still in the godown - {} kg bought, {} kg sold, across every record.',
+      '{0} கி.கி இன்னும் குடோனில் உள்ளது - மொத்தம் {1} கி.கி வாங்கியது, {2} கி.கி விற்றது.'],
+    ['{} kg more was sold than bought, so that came out of stock held from earlier periods.',
+      'வாங்கியதை விட {} கி.கி அதிகம் விற்றது, அது முந்தைய கால இருப்பிலிருந்து வந்தது.'],
+    ['All three lines · {}', 'மூன்று வரிகளும் · {}'],
+    ['Husk detail · {}', 'உமி விவரம் · {}'],
+    ['+ {} more days in the PDF', '+ PDF இல் {} நாட்கள் மேலும்'],
+    ['The PDF will list {} day with totals.', 'PDF இல் மொத்தங்களுடன் {} நாள் இருக்கும்.'],
+    ['The PDF will list {} days with totals.', 'PDF இல் மொத்தங்களுடன் {} நாட்கள் இருக்கும்.'],
+    ['Could not build the PDF: {}', 'PDF உருவாக்க முடியவில்லை: {}'],
+    ['{} records saved on this device', '{} பதிவுகள் இந்த சாதனத்தில் சேமிக்கப்பட்டன'],
+    ['{} record saved on this device', '{} பதிவு இந்த சாதனத்தில் சேமிக்கப்பட்டது'],
+    ['It has been {} days since your last backup, and these records live only on this phone.',
+      'கடைசி காப்புப் பிரதியிலிருந்து {} நாட்கள் ஆயின, இந்த பதிவுகள் இந்த போனில் மட்டுமே உள்ளன.'],
+    ['It has been {} day since your last backup, and these records live only on this phone.',
+      'கடைசி காப்புப் பிரதியிலிருந்து {} நாள் ஆயின, இந்த பதிவுகள் இந்த போனில் மட்டுமே உள்ளன.'],
+    ['Restored {} new record, total {}', '{} புதிய பதிவு மீட்டெடுக்கப்பட்டது, மொத்தம் {}'],
+    ['Restored {} new records, total {}', '{} புதிய பதிவுகள் மீட்டெடுக்கப்பட்டன, மொத்தம் {}'],
+    ['Delete ALL {} records?\n\nThis cannot be undone. Download a backup first if you are not sure.',
+      'அனைத்து {} பதிவுகளையும் நீக்கவா?\n\nஇதை மீட்டெடுக்க முடியாது. உறுதியில்லை என்றால் முதலில் காப்புப் பிரதி எடுக்கவும்.']
+  ];
+
+  var TA_TPL = {};
+  TA_TPL_LIST.forEach(function (p) {
+    TA_TPL[taTokenize(p[0].replace(/\{\d*\}/g, '\u0001')).masked] = p[1];
+  });
+
+  function taFillTemplate(tmpl, tokens) {
+    var next = 0;
+    return tmpl.replace(/\{(\d*)\}/g, function (m, d) {
+      var idx = d === '' ? next++ : parseInt(d, 10);
+      return tokens[idx] === undefined ? m : taDateToken(tokens[idx]);
+    });
+  }
+
+  function lookupTa(en) {
+    if (!en) return null;
+    var norm = en.replace(/\s+/g, ' ').trim();
+    if (!norm) return null;
+    if (Object.prototype.hasOwnProperty.call(TA_NORM, norm)) return TA_NORM[norm];
+    en = norm;
+    for (var i = 0; i < TA_RULES.length; i++) {
+      var m = TA_RULES[i][0].exec(en);
+      if (m) {
+        var r = TA_RULES[i][1];
+        return typeof r === 'function' ? r(m) : en.replace(TA_RULES[i][0], r);
+      }
+    }
+    var tk = taTokenize(en);
+    if (Object.prototype.hasOwnProperty.call(TA_TPL, tk.masked)) {
+      return taFillTemplate(TA_TPL[tk.masked], tk.tokens);
+    }
+    if (tk.masked === '\u0001') return taDateToken(en);
+    return null;
+  }
+
+  /** Translate a plain string. English passes straight through. */
+  function T(en) {
+    if (state.lang !== 'ta') return en;
+    var r = lookupTa(en);
+    return r === null ? en : r;
+  }
+
+  /** Translate one DOM node (text and a few attributes) and its children. */
+  function translateNode(node, ta) {
+    if (node.nodeType === 3) {
+      if (node.__taOn) {
+        node.nodeValue = node.__taEn;
+        node.__taOn = false;
+      }
+      if (!ta) return;
+      var par = node.parentNode;
+      if (par && (par.nodeName === 'SCRIPT' || par.nodeName === 'STYLE')) return;
+      var en = node.nodeValue;
+      var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(en);
+      if (!m || !m[2]) return;
+      var out = lookupTa(m[2]);
+      if (out === null) return;
+      node.__taEn = en;
+      node.__taOn = true;
+      node.nodeValue = m[1] + out + m[3];
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (node.nodeName === 'SCRIPT' || node.nodeName === 'STYLE') return;
+
+    ['placeholder', 'aria-label', 'title', 'data-label'].forEach(function (a) {
+      var store = node.__taAttrs || (node.__taAttrs = {});
+      if (store[a] !== undefined) {
+        if (node.getAttribute(a) === store[a].ta) node.setAttribute(a, store[a].en);
+        store[a] = undefined;
+      }
+      if (!ta || !node.hasAttribute(a)) return;
+      var val = node.getAttribute(a);
+      var out = Object.prototype.hasOwnProperty.call(TA_ATTR, val) ? TA_ATTR[val] : lookupTa(val);
+      if (out === null || out === undefined) return;
+      store[a] = { en: val, ta: out };
+      node.setAttribute(a, out);
+    });
+
+    for (var c = node.firstChild; c; c = c.nextSibling) translateNode(c, ta);
+  }
+
+  function translateTree(root) {
+    if (!root) return;
+    translateNode(root, state.lang === 'ta');
+  }
+
+  /* ================================================================ *
+   * Animated vector icons (no image files, no network)
+   * ================================================================ */
+
+  var ICONS = {
+    'sale': '<svg class="ico ico-float" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.5h17a8.5 8.5 0 01-17 0z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 8.5c0-2 1.6-2.6 1.6-4.5M12 8.5c0-2 1.6-2.6 1.6-4.5M16 8.5c0-2 1.6-2.6 1.6-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="16" r=".9" fill="currentColor"/><circle cx="12" cy="17" r=".9" fill="currentColor"/><circle cx="16" cy="16" r=".9" fill="currentColor"/></svg>',
+    'husk-sell': '<svg class="ico ico-float" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 12c-3.5 0-5-2-5-4.5 2.8 0 5 1.5 5 4.5zM12 12c3.5 0 5-2 5-4.5-2.8 0-5 1.5-5 4.5zM12 17c-3.5 0-5-2-5-4.5 2.8 0 5 1.5 5 4.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M19 3l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'oilcake-sell': '<svg class="ico ico-float" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="13" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 13a2.6 2.6 0 100-.01M7.5 8.5c1.5 1 2.2 2.2 2.4 3.8M14.5 8.5c-1.5 1-2.2 2.2-2.4 3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M19 3v5m0 0l-2-2m2 2l2-2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'husk-buy': '<svg class="ico ico-float" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12l1.5 11h-15L6 9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 9V7a3 3 0 016 0v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 12.5v5m0 0l-2-2m2 2l2-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    'expense': '<svg class="ico ico-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L5 13.5h6L10 22l9-12.5h-6L13 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    'ledger': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" class="ico-draw"/></svg>',
+    'stats': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M10 20V6M15 20v-10M20 20V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="ico-bars"/></svg>',
+    'statement': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v4h4M10 12h5M10 16h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    'lines': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 5-7 4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="ico-draw"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    'export': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0l-4 4m4-4l4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="ico-float"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    'search': '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    'parent': '<svg class="ico ico-pulse" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>'
+  };
+
+  function iconKeyOf(key) {
+    if (!key) return '';
+    if (key === 'rice') return 'sale';
+    if (key === 'husk') return 'husk-sell';
+    if (key === 'cake') return 'oilcake-sell';
+    if (key.indexOf('expense:') === 0) return 'expense';
+    return key;
+  }
+
+  function iconSvg(key) {
+    return ICONS[iconKeyOf(key)] || '';
+  }
+
+  /* ================================================================ *
+   * Language + Parents Mode switches
+   * ================================================================ */
+
+  function paintLangButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('#lang-picker .seg-btn'), function (b) {
+      var on = b.getAttribute('data-lang') === state.lang;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function applyLanguage() {
+    var ta = state.lang === 'ta';
+    document.documentElement.setAttribute('lang', ta ? 'ta' : 'en');
+    document.body.classList.toggle('lang-ta', ta);
+    document.title = ta ? 'Madhina Rice Mill - Daily Record' : 'Madhina Rice Mill — Daily Record';
+    var lbl = $('#btn-lang-label');
+    if (lbl) lbl.textContent = ta ? '\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD' : 'EN';
+    paintLangButtons();
+    translateTree(document.body);
+    applyParentsMode();
+  }
+
+  function setLanguage(lang) {
+    state.lang = lang === 'ta' ? 'ta' : 'en';
+    writePref(KEY_LANG, state.lang);
+    applyLanguage();
+  }
+
+  function pinCode() { return readPref(KEY_PIN) || ''; }
+
+  function applyParentsMode() {
+    var on = !!state.parentMode;
+    document.body.classList.toggle('parent-mode', on);
+    var banner = $('#parents-banner');
+    if (banner) banner.hidden = !on;
+    var bt = $('#parents-banner-text');
+    if (bt) bt.textContent = T('Parents Mode \u00B7 View only');
+    var exitBtn = $('#btn-parent-exit');
+    if (exitBtn) exitBtn.textContent = T('Exit');
+    ['#btn-settings', '#btn-export'].forEach(function (sel) {
+      var n = $(sel);
+      if (n) n.hidden = on;
+    });
+    var pBtn = $('#btn-parent');
+    if (pBtn) pBtn.classList.toggle('is-on', on);
+    var pinInput = $('#parent-pin-input');
+    if (pinInput && document.activeElement !== pinInput) pinInput.value = pinCode();
+    paintLangButtons();
+  }
+
+  function setParentsMode(on, silent) {
+    state.parentMode = !!on;
+    writePref(KEY_PARENT, state.parentMode ? '1' : '0');
+    applyParentsMode();
+    if (!silent) {
+      toast(state.parentMode
+        ? 'Parents Mode on - view only'
+        : 'Parents Mode closed');
+    }
+  }
+
+  function enterParentsMode() {
+    // a PIN typed but not yet saved is saved on entering, so Parents Mode
+    // cannot be left open by a stray tap on the banner
+    var pinInput = $('#parent-pin-input');
+    if (pinInput) {
+      var typed = (pinInput.value || '').replace(/\D/g, '');
+      if (typed && typed !== pinCode() && typed.length >= 4 && typed.length <= 6) {
+        writePref(KEY_PIN, typed);
+      }
+    }
+    closeSettings();
+    setParentsMode(true, true);
+    showScreen('ledger');
+    refresh();
+    toast('Parents Mode on - view only');
+  }
+
+  function requestExitParentsMode() {
+    var pin = pinCode();
+    if (pin) {
+      $('#pin-input').value = '';
+      $('#pin-error').textContent = '';
+      openSheet('#pin-modal');
+      setTimeout(function () {
+        var i = $('#pin-input');
+        if (i && i.focus) i.focus();
+      }, 120);
+      return;
+    }
+    setParentsMode(false);
+    refresh();
+  }
+
+  function closePinModal() {
+    closeSheet('#pin-modal');
+  }
+
+  function submitPin(evt) {
+    evt.preventDefault();
+    if ($('#pin-input').value === pinCode()) {
+      closePinModal();
+      setParentsMode(false);
+      refresh();
+    } else {
+      $('#pin-error').textContent = T('Wrong PIN. Try again.');
+      $('#pin-input').value = '';
+    }
+  }
+
+  function savePin() {
+    var input = $('#parent-pin-input');
+    var val = (input.value || '').replace(/\D/g, '');
+    if (val && (val.length < 4 || val.length > 6)) {
+      toast('PIN must be 4 to 6 digits', true);
+      return;
+    }
+    writePref(KEY_PIN, val);
+    input.value = val;
+    toast(val ? 'Exit PIN saved' : 'Exit PIN removed');
+  }
+
+  function viewOnlyToast() {
+    toast('View only in Parents Mode', true);
+  }
 
   /* ================================================================ *
    * Storage
@@ -225,7 +959,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
   function toast(message, isError, action) {
     var node = $('#toast');
     if (!node) return;
-    node.textContent = message;
+    node.textContent = T(message);
     node.classList.toggle('is-error', !!isError);
 
     // a previous action button must not linger into the next toast
@@ -236,7 +970,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toast-action';
-      btn.textContent = action.label;
+      btn.textContent = T(action.label);
       btn.addEventListener('click', function () {
         hideToast();
         if (action.onClick) action.onClick();
@@ -386,7 +1120,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
       btn.type = 'button';
       btn.setAttribute('data-type', key);
 
-      var icon = el('span', 'quick-icon', cat.icon);
+      var icon = el('span', 'quick-icon');
+      icon.innerHTML = iconSvg(key) || cat.icon;
       icon.setAttribute('aria-hidden', 'true');
 
       var labelWrap = el('span');
@@ -617,6 +1352,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
     var gen = $('#doc-generated');
     if (gen) gen.textContent = 'Generated ' + prettyDate(C.todayIso());
+    applyLanguage();
   }
 
   /**
@@ -968,6 +1704,11 @@ var APP_BUILD = 'v12 - 2026-12-16';
    * ================================================================ */
 
   function renderLedger() {
+    renderLedgerInner();
+    applyLanguage();
+  }
+
+  function renderLedgerInner() {
     var host = $('#entry-months');
     host.textContent = '';
 
@@ -1164,7 +1905,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
     btn.type = 'button';
     btn.style.animationDelay = Math.min(index * 18, 220) + 'ms';
 
-    var icon = el('span', 'entry-icon', cat.icon);
+    var icon = el('span', 'entry-icon');
+    icon.innerHTML = iconSvg(entry.type) || cat.icon;
     icon.setAttribute('aria-hidden', 'true');
 
     var main = el('span', 'entry-main');
@@ -1177,9 +1919,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
     // the day, unless the month heading already says it is today
     var rel = relativeDayLabel(entry.date);
     if (rel) {
-      metaBits.push(rel);
+      metaBits.push(T(rel));
     } else {
-      metaBits.push(C.reportDateLabel(entry.date));
+      metaBits.push(T(C.reportDateLabel(entry.date)));
     }
 
     // quantity x rate, so the mill can see how the figure was reached
@@ -1188,14 +1930,14 @@ var APP_BUILD = 'v12 - 2026-12-16';
       if (typeof entry.ratePaise === 'number') {
         qtyText += ' \u00D7 ' + C.formatRate(entry.ratePaise) + '/kg';
       }
-      metaBits.push(qtyText);
+      metaBits.push(T(qtyText));
     }
     if (entry.note) metaBits.push(entry.note);
 
     // the category doubles as the row's label: Expenses read by their kind
-    if (entry.type !== 'expense') metaBits.push(cat.short);
+    if (entry.type !== 'expense') metaBits.push(T(cat.short));
     if (metaBits.length) main.appendChild(el('span', 'entry-meta', metaBits.join(' \u00B7 ')));
-    else main.appendChild(el('span', 'entry-meta', entry.type === 'expense' ? 'Expense' : ''));
+    else main.appendChild(el('span', 'entry-meta', entry.type === 'expense' ? T('Expense') : ''));
 
     var amount = el('span', 'entry-amount',
       (isRevenue ? '+ ' : '\u2212 ') + formatMoney(entry.paise));
@@ -1203,7 +1945,11 @@ var APP_BUILD = 'v12 - 2026-12-16';
     btn.appendChild(icon);
     btn.appendChild(main);
     btn.appendChild(amount);
-    btn.addEventListener('click', function () { openModal(null, entry.id); });
+    btn.addEventListener('click', function () {
+      // Parents Mode is view only: a record opens its day report, never the editor.
+      if (state.parentMode) { openDay(entry.date, monthKey); return; }
+      openModal(null, entry.id);
+    });
     addRippleTo(btn);
 
     li.appendChild(btn);
@@ -1239,6 +1985,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     renderChart(ledger.entries, { from: ledger.from, to: ledger.to });
     renderBestDays(ledger);
     renderTrend();
+    applyLanguage();
   }
 
   /**
@@ -1424,7 +2171,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
       chip.style.background = row.color;
       li.appendChild(chip);
 
-      var icon = el('span', 'legend-icon', row.icon);
+      var icon = el('span', 'legend-icon');
+      icon.innerHTML = iconSvg(row.key) || row.icon;
       icon.setAttribute('aria-hidden', 'true');
       li.appendChild(icon);
 
@@ -1513,6 +2261,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
     renderStatement();
     // the backup reminder is data-dependent: re-check on every change
     maybeShowBackupNag();
+    // keep the chosen language and Parents Mode painted on the new screen
+    applyLanguage();
   }
 
   /* ================================================================ *
@@ -1529,7 +2279,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
       btn.type = 'button';
       btn.setAttribute('data-type', key);
 
-      var icon = el('span', 'type-icon', cat.icon);
+      var icon = el('span', 'type-icon');
+      icon.innerHTML = iconSvg(key) || cat.icon;
       icon.setAttribute('aria-hidden', 'true');
 
       btn.appendChild(icon);
@@ -1577,7 +2328,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     }
 
     box.hidden = false;
-    $('#qty-unit').textContent = measure.unit;
+    $('#qty-unit').textContent = T(measure.unit);
     $('#rate-field').hidden = !measure.rate;
 
     if (measure.rate) {
@@ -1690,6 +2441,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
   }
 
   function openModal(type, entryId) {
+    if (state.parentMode) { viewOnlyToast(); return; }
     state.editingId = entryId || null;
 
     var amountInput = $('#input-amount');
@@ -1748,6 +2500,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     var modal = $('#modal');
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
+    translateTree(modal);
 
     // focus after the sheet slides in, but not on touch (avoids the
     // keyboard covering the sheet on small phones)
@@ -1781,7 +2534,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
   }
 
   function showAmountError(message) {
-    $('#amount-error').textContent = message;
+    $('#amount-error').textContent = T(message);
     var wrap = $('.amount-wrap');
     wrap.classList.remove('is-invalid');
     // restart the shake animation
@@ -1814,9 +2567,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
     if (measure) {
       qtyKg = C.parseQuantity($('#input-qty').value);
       if (qtyKg === null || qtyKg <= 0) {
-        $('#qty-error').textContent = $('#input-qty').value.trim() === ''
+        $('#qty-error').textContent = T($('#input-qty').value.trim() === ''
           ? 'Enter the quantity'
-          : 'Use numbers only, e.g. 1250 or 1250.5';
+          : 'Use numbers only, e.g. 1250 or 1250.5');
         $('#input-qty').closest('.suffix-wrap').classList.add('is-invalid');
         $('#input-qty').focus();
         return;
@@ -1825,9 +2578,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
       if (measure.rate) {
         ratePaise = C.parseRatePaise($('#input-rate').value);
         if (ratePaise === null || ratePaise <= 0) {
-          $('#rate-error').textContent = $('#input-rate').value.trim() === ''
+          $('#rate-error').textContent = T($('#input-rate').value.trim() === ''
             ? 'Enter the rate per kg'
-            : 'Use numbers only, e.g. 12.50';
+            : 'Use numbers only, e.g. 12.50');
           $('#input-rate').closest('.suffix-wrap').classList.add('is-invalid');
           $('#input-rate').focus();
           return;
@@ -1916,7 +2669,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
       state.entries.push(entry);
       saveEntries();
-      toast(C.CATEGORY[state.draftType].short + ' saved');
+      toast(T(C.CATEGORY[state.draftType].short) + ' ' + T('saved'));
     }
 
     closeModal();
@@ -2009,6 +2762,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
    * where it was.
    */
   function handleDelete() {
+    if (state.parentMode) { viewOnlyToast(); return; }
     if (!state.editingId) return;
 
     var id = state.editingId;
@@ -2207,13 +2961,13 @@ var APP_BUILD = 'v12 - 2026-12-16';
       toast('There is nothing to delete', true);
       return;
     }
-    var ok = window.confirm(
+    var ok = window.confirm(T(
       'Delete ALL ' + state.entries.length + ' records?\n\n' +
       'This cannot be undone. Download a backup first if you are not sure.'
-    );
+    ));
     if (!ok) return;
 
-    var confirmTwice = window.confirm('Really delete everything? This is permanent.');
+    var confirmTwice = window.confirm(T('Really delete everything? This is permanent.'));
     if (!confirmTwice) return;
 
     state.entries = [];
@@ -2236,8 +2990,10 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
     var total = 0;
     state.entries.forEach(function (e) { total += e.paise; });
-    node.textContent = state.entries.length + ' records saved on this device' +
-      ' \u00B7 last saved ' + new Date().toLocaleTimeString('en-IN');
+    var savedText = state.entries.length +
+      (state.entries.length === 1 ? ' record saved on this device' : ' records saved on this device');
+    node.textContent = T(savedText) + ' \u00B7 ' + T('last saved') + ' ' +
+      new Date().toLocaleTimeString('en-IN');
   }
 
   /* ================================================================ *
@@ -2246,6 +3002,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
   function openSettings() {
     updateStorageStat();
+    applyLanguage();
     $('#settings').hidden = false;
     document.body.style.overflow = 'hidden';
   }
@@ -2370,7 +3127,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
       } else {
         side[1].rows.forEach(function (row) {
           var li = el('li');
-          li.appendChild(el('span', 'day-side-name', row.icon + ' ' + row.label));
+          li.appendChild(el('span', 'day-side-name', row.icon + ' ' + T(row.label)));
           li.appendChild(el('span', 'day-side-amount', formatMoney(row.paise)));
           list.appendChild(li);
         });
@@ -2413,6 +3170,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     // stepping
     $('#btn-day-prev').disabled = state.dayShift <= 0;
     $('#btn-day-next').disabled = state.dayShift >= state.dayList.length - 1;
+    translateTree($('#day-modal'));
   }
 
   function stepLinesMonth(delta) {
@@ -2494,6 +3252,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     renderHusk(husk);
     renderStock();
     renderLinePreview(data);
+    applyLanguage();
   }
 
   /** Revenue per line as a simple stacked bar - readable at a glance. */
@@ -2506,7 +3265,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
       var card = el('article', 'line-card' + (line.isEmpty ? ' is-empty' : ''));
 
       var head = el('div', 'line-head');
-      var icon = el('span', 'line-icon', line.icon);
+      var icon = el('span', 'line-icon');
+      icon.innerHTML = iconSvg(line.key) || line.icon;
       icon.setAttribute('aria-hidden', 'true');
       head.appendChild(icon);
 
@@ -2521,8 +3281,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
       card.appendChild(head);
 
       if (line.isEmpty) {
-        card.appendChild(el('p', 'line-empty', 'No ' + line.name.toLowerCase() +
-          ' records this month.'));
+        card.appendChild(el('p', 'line-empty', state.lang === 'ta'
+          ? T(line.name) + ' பதிவுகள் இந்த மாதத்தில் இல்லை.'
+          : 'No ' + line.name.toLowerCase() + ' records this month.'));
         host.appendChild(card);
         return;
       }
@@ -2558,33 +3319,33 @@ var APP_BUILD = 'v12 - 2026-12-16';
       // the one number a mill asks about a line
       var facts = el('p', 'line-facts');
       var bits = [];
-      if (line.margin !== null) bits.push('Margin ' + line.margin.toFixed(1) + '%');
+      if (line.margin !== null) bits.push(T('Margin ' + line.margin.toFixed(1) + '%'));
       if (line.quantity.huskSellQty) {
-        bits.push(C.formatQuantity(line.quantity.huskSellQty) + ' kg husk sold');
+        bits.push(T(C.formatQuantity(line.quantity.huskSellQty) + ' kg husk sold'));
       }
       if (line.quantity.huskBuyQty) {
-        bits.push(C.formatQuantity(line.quantity.huskBuyQty) + ' kg husk bought');
+        bits.push(T(C.formatQuantity(line.quantity.huskBuyQty) + ' kg husk bought'));
       }
       if (line.quantity.oilcakeSellQty) {
-        bits.push(C.formatQuantity(line.quantity.oilcakeSellQty) + ' kg oil cake sold');
+        bits.push(T(C.formatQuantity(line.quantity.oilcakeSellQty) + ' kg oil cake sold'));
       }
       if (line.ratePerKg !== null) {
-        bits.push('about ' + C.formatRate(line.ratePerKg) + '/kg');
+        bits.push(T('about ' + C.formatRate(line.ratePerKg) + '/kg'));
       }
-      bits.push(line.dayCount + (line.dayCount === 1 ? ' day' : ' days'));
+      bits.push(T(line.dayCount + (line.dayCount === 1 ? ' day' : ' days')));
       facts.textContent = bits.join(' \u00B7 ');
       card.appendChild(facts);
 
       if (line.takesNoInput) {
-        card.appendChild(el('p', 'line-note', 'Money out: ' + line.takesNoInput + '.'));
+        card.appendChild(el('p', 'line-note', T('Money out: ' + line.takesNoInput + '.')));
       }
 
       // the husk line states its per-kilo profit, the figure a trade runs on
       if (line.key === 'husk' && husk && husk.profitPerKgPaise !== null) {
         card.appendChild(el('p', 'line-profit',
-          'Profit ' + C.formatRate(husk.profitPerKgPaise) + ' per kg \u00B7 ' +
+          T('Profit ' + C.formatRate(husk.profitPerKgPaise) + ' per kg \u00B7 ' +
           formatMoney(husk.profitOnSoldPaise, { showPlus: true }) + ' on ' +
-          C.formatQuantity(husk.sell.qtyKg) + ' kg sold'));
+          C.formatQuantity(husk.sell.qtyKg) + ' kg sold')));
       }
 
       var openIt = el('button', 'btn btn-ghost btn-small btn-block', 'See the days');
@@ -2618,7 +3379,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
       var li = el('li', 'share-row');
 
       var top = el('div', 'share-top');
-      top.appendChild(el('span', 'share-name', line.icon + ' ' + line.name));
+      top.appendChild(el('span', 'share-name', line.icon + ' ' + T(line.name)));
       top.appendChild(el('span', 'share-pct' + (pct < 0 ? ' is-loss' : ''),
         (pct >= 0 ? '' : '\u2212') + Math.abs(pct).toFixed(1) + '%'));
       li.appendChild(top);
@@ -2670,7 +3431,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
       var tr = el('tr');
       var name = el('th', 'recon-label');
       name.scope = 'row';
-      name.appendChild(el('span', 'recon-icon', line.icon));
+      var reconIc = el('span', 'recon-icon');
+      reconIc.innerHTML = iconSvg(line.key) || line.icon;
+      name.appendChild(reconIc);
       name.appendChild(document.createTextNode(' ' + line.name));
       tr.appendChild(name);
       tr.appendChild(el('td', 'num', formatMoney(line.moneyIn)));
@@ -2684,7 +3447,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
     var expTr = el('tr', 'is-shared');
     var expName = el('th', 'recon-label');
     expName.scope = 'row';
-    expName.appendChild(el('span', 'recon-icon', '\uD83E\uDDFE'));
+    var expIc = el('span', 'recon-icon');
+    expIc.innerHTML = iconSvg('expense');
+    expName.appendChild(expIc);
     expName.appendChild(document.createTextNode(' Expenses'));
     expName.appendChild(el('span', 'recon-tag', 'shared'));
     expTr.appendChild(expName);
@@ -2769,14 +3534,14 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
       var bits = [];
       if (f.isSpread) {
-        if (f.rate !== null) bits.push(C.formatRate(f.rate) + '/kg spread');
+        if (f.rate !== null) bits.push(T(C.formatRate(f.rate) + '/kg spread'));
         if (f.qty !== 0) {
-          bits.push((f.qty > 0 ? '+' : '') + C.formatQuantity(f.qty) + ' kg');
+          bits.push(T((f.qty > 0 ? '+' : '') + C.formatQuantity(f.qty) + ' kg'));
         }
       } else {
-        if (f.qty) bits.push(C.formatQuantity(f.qty) + ' kg');
-        if (f.rate !== null) bits.push(C.formatRate(f.rate) + '/kg');
-        if (!f.qty && f.count) bits.push(f.count + (f.count === 1 ? ' entry' : ' entries'));
+        if (f.qty) bits.push(T(C.formatQuantity(f.qty) + ' kg'));
+        if (f.rate !== null) bits.push(T(C.formatRate(f.rate) + '/kg'));
+        if (!f.qty && f.count) bits.push(T(f.count + (f.count === 1 ? ' entry' : ' entries')));
       }
       box.appendChild(el('span', 'husk-card-sub', bits.join(' \u00B7 ') || '\u2014'));
       cards.appendChild(box);
@@ -2898,6 +3663,44 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
     // a plain-language reading, so the numbers are not left to interpretation
     var bits = [];
+    if (state.lang === 'ta') {
+      if (husk.isEmpty) {
+        $('#husk-note').textContent =
+          taDateToken(husk.label) + ' இல் உமி வாங்கவும் இல்லை விற்கவும் இல்லை.';
+        return;
+      }
+      if (husk.buy.qtyKg) {
+        bits.push(C.formatQuantity(husk.buy.qtyKg) + ' கி.கி வாங்கியது, தொகை ' +
+          formatMoney(husk.buy.paise) + ', சுமார் ' +
+          C.formatRate(husk.buy.avgRatePaise) + '/கி.கி');
+      }
+      if (husk.sell.qtyKg) {
+        bits.push(C.formatQuantity(husk.sell.qtyKg) + ' கி.கி விற்றது, தொகை ' +
+          formatMoney(husk.sell.paise) + ', சுமார் ' +
+          C.formatRate(husk.sell.avgRatePaise) + '/கி.கி');
+      }
+      var taNote = bits.join(', ');
+      taNote += '. உமி வணிகம் வைத்தது ' + formatMoney(husk.netPaise, { showPlus: true });
+      if (husk.spreadPaise !== null) {
+        taNote += ', வாங்கும் விற்கும் விலைகளுக்கு இடையே ' +
+          C.formatRate(husk.spreadPaise) + '/கி.கி வேறுபாடு';
+      }
+      taNote += '.';
+      if (husk.profitPerKgPaise !== null && husk.sell.qtyKg) {
+        taNote += ' விற்ற ஒவ்வொரு கி.கியும் ' + C.formatRate(husk.profitPerKgPaise) +
+          ' ஈட்டியது, எனவே விற்ற ' + C.formatQuantity(husk.sell.qtyKg) +
+          ' கி.கி ' + formatMoney(husk.profitOnSoldPaise) + ' ஈட்டியது.';
+      }
+      if (husk.qtyBalance > 0) {
+        taNote += ' வாங்கியதை விட ' + C.formatQuantity(husk.qtyBalance) +
+          ' கி.கி அதிகம் வாங்கியுள்ளது, எனவே அது இன்னும் இருப்பில் உள்ளது.';
+      } else if (husk.qtyBalance < 0) {
+        taNote += ' வாங்கியதை விட ' + C.formatQuantity(Math.abs(husk.qtyBalance)) +
+          ' கி.கி அதிகம் விற்றது, அது முந்தைய மாத இருப்பிலிருந்து வந்தது.';
+      }
+      $('#husk-note').textContent = taNote;
+      return;
+    }
     if (husk.isEmpty) {
       bits.push('No husk bought or sold in ' + husk.label + '.');
     } else {
@@ -3010,7 +3813,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
       host.appendChild(head);
       data.lines.forEach(function (line) {
         var row = el('div', 'preview-line');
-        row.appendChild(el('span', 'preview-line-name', line.icon + ' ' + line.name));
+        row.appendChild(el('span', 'preview-line-name', line.icon + ' ' + T(line.name)));
         row.appendChild(el('span', 'preview-line-net' + (line.net < 0 ? ' is-loss' : ''),
           formatMoney(line.net, { showPlus: true })));
         host.appendChild(row);
@@ -3059,14 +3862,15 @@ var APP_BUILD = 'v12 - 2026-12-16';
     }
 
     var line = data.lines.filter(function (l) { return l.key === state.linePick; })[0];
-    head.appendChild(el('span', 'export-preview-label', line.name + ' \u00B7 ' + data.label));
+    head.appendChild(el('span', 'export-preview-label', T(line.name) + ' \u00B7 ' + T(data.label)));
     head.appendChild(el('span', 'export-preview-days',
       line.dayCount + (line.dayCount === 1 ? ' day' : ' days')));
     host.appendChild(head);
 
     if (line.isEmpty) {
-      host.appendChild(el('p', 'empty-note', 'Nothing recorded for ' + line.name +
-        ' this month.'));
+      host.appendChild(el('p', 'empty-note', state.lang === 'ta'
+        ? T(line.name) + ' இந்த மாதத்தில் எதுவும் பதிவாகவில்லை.'
+        : 'Nothing recorded for ' + line.name + ' this month.'));
       $('#btn-line-pdf').disabled = true;
       return;
     }
@@ -3141,6 +3945,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     });
 
     renderExportPreview(report);
+    applyLanguage();
   }
 
   function renderExportPreview(report) {
@@ -3187,8 +3992,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
         list.appendChild(li);
       });
       if (report.rows.length > sample.length) {
+        var moreDays = report.rows.length - sample.length;
         list.appendChild(el('li', 'export-sample-more',
-          '+ ' + (report.rows.length - sample.length) + ' more days in the PDF'));
+          T('+ ' + moreDays + ' more ' + (moreDays === 1 ? 'day' : 'days') + ' in the PDF')));
       }
       host.appendChild(list);
     }
@@ -3287,15 +4093,15 @@ var APP_BUILD = 'v12 - 2026-12-16';
   async function sharePdf() {
     var range = exportRange();
     var button = $('#btn-share-pdf');
-    var label = button.textContent;
+    var label = button.innerHTML;
     button.disabled = true;
-    button.textContent = 'Preparing...';
+    button.textContent = T('Preparing...');
 
     try {
       var built = buildPdfFor(range);
 
       if (built.report.isEmpty) {
-        $('#export-error').textContent = 'There is nothing to share in that range.';
+        $('#export-error').textContent = T('There is nothing to share in that range.');
         return;
       }
 
@@ -3312,8 +4118,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
       if (canShareFiles && typeof nav.share === 'function') {
         await nav.share({
           files: [file],
-          title: 'Madhina Rice Mill - ' + built.report.label,
-          text: built.report.label + ': net ' + formatMoney(built.report.pnl.net)
+          title: T('Madhina Rice Mill') + ' - ' + T(built.report.label),
+          text: T(built.report.label) + ': ' + T('net') + ' ' + formatMoney(built.report.pnl.net)
         });
         toast('PDF shared');
         return;
@@ -3328,11 +4134,12 @@ var APP_BUILD = 'v12 - 2026-12-16';
         return;
       }
       $('#export-error').textContent =
-        'Could not build the PDF: ' + (err && err.message ? err.message : 'unknown error');
+        T('Could not build the PDF') + ': ' + (err && err.message ? err.message : 'unknown error');
       if (typeof console !== 'undefined') console.error(err);
     } finally {
       button.disabled = false;
       button.innerHTML = label;
+      translateTree(button);
     }
   }
 
@@ -3480,9 +4287,9 @@ var APP_BUILD = 'v12 - 2026-12-16';
     }
 
     var button = $('#btn-line-pdf');
-    var label = button.textContent;
+    var label = button.innerHTML;
     button.disabled = true;
-    button.textContent = 'Preparing...';
+    button.textContent = T('Preparing...');
 
     try {
       var built = buildLinePdf(state.linePick);
@@ -3490,7 +4297,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
         (state.linePick === 'all' ? 'by-line' : state.linePick) + '_' +
         range.key + '.pdf';
       await shareOrDownload(new Blob([built.bytes], { type: 'application/pdf' }),
-        name, 'Madhina Rice Mill - ' + built.label);
+        name, T('Madhina Rice Mill') + ' - ' + T(built.label));
     } catch (err) {
       if (!err || (err.name !== 'AbortError' && err.name !== 'NotAllowedError')) {
         toast('Could not build the PDF', true);
@@ -3499,6 +4306,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     } finally {
       button.disabled = false;
       button.innerHTML = label;
+      translateTree(button);
     }
   }
 
@@ -3580,6 +4388,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     if (typeof window.scrollTo === 'function') {
       try { window.scrollTo(0, 0); } catch (e) { /* not scrollable */ }
     }
+    applyLanguage();
   }
 
   /* ================================================================ *
@@ -3594,8 +4403,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
   function refreshApp() {
     var button = $('#btn-refresh-app');
-    var label = button ? button.textContent : '';
-    if (button) { button.disabled = true; button.textContent = 'Checking...'; }
+    var label = button ? button.innerHTML : '';
+    if (button) { button.disabled = true; button.textContent = T('Checking...'); }
 
     var done = function (message, isError) {
       toast(message, isError);
@@ -3623,7 +4432,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
         setTimeout(function () { location.reload(); }, 700);
       })
       .catch(function (err) {
-        done('Could not refresh: ' + (err && err.message ? err.message : 'unknown'), true);
+        done(T('Could not refresh') + ': ' + (err && err.message ? err.message : 'unknown'), true);
       });
   }
 
@@ -3632,7 +4441,7 @@ var APP_BUILD = 'v12 - 2026-12-16';
     var node = $('#app-version');
     if (!node) return;
     var build = (typeof APP_BUILD !== 'undefined') ? APP_BUILD : 'unknown';
-    node.textContent = 'Version ' + build;
+    node.textContent = T('Version ' + build);
   }
 
   function stepMonth(field, delta) {
@@ -3650,6 +4459,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
 
   function init() {
     state.entries = loadEntries();
+    state.lang = readPref(KEY_LANG) === 'ta' ? 'ta' : 'en';
+    state.parentMode = readPref(KEY_PARENT) === '1';
 
     // Exposed for the test suite and for support: build exactly the PDF the
     // Share button would build, without touching the DOM.
@@ -3764,7 +4575,8 @@ var APP_BUILD = 'v12 - 2026-12-16';
     // Escape closes whichever sheet is open
     document.addEventListener('keydown', function (evt) {
       if (evt.key !== 'Escape') return;
-      if (!$('#day-modal').hidden) closeSheet('#day-modal');
+      if (!$('#pin-modal').hidden) closePinModal();
+      else if (!$('#day-modal').hidden) closeSheet('#day-modal');
       else if (!$('#modal').hidden) closeModal();
       else if (!$('#settings').hidden) closeSettings();
     });
@@ -3884,6 +4696,33 @@ var APP_BUILD = 'v12 - 2026-12-16';
         renderStats();
       });
     });
+
+    // animated vector icons on the screen tabs and the search box
+    var searchIc = $('.search-icon');
+    if (searchIc) searchIc.innerHTML = ICONS.search;
+    $$('.screen-tab').forEach(function (tab) {
+      var ic = tab.querySelector('.screen-tab-icon');
+      var svg = iconSvg(tab.getAttribute('data-screen'));
+      if (ic && svg) ic.innerHTML = svg;
+    });
+
+    // language, Parents Mode and its exit PIN
+    $('#btn-lang').addEventListener('click', function () {
+      setLanguage(state.lang === 'ta' ? 'en' : 'ta');
+    });
+    $$('#lang-picker .seg-btn').forEach(function (b) {
+      b.addEventListener('click', function () { setLanguage(b.getAttribute('data-lang')); });
+    });
+    $('#btn-parent').addEventListener('click', function () {
+      if (state.parentMode) requestExitParentsMode(); else enterParentsMode();
+    });
+    $('#btn-parent-exit').addEventListener('click', requestExitParentsMode);
+    $('#btn-parent-mode').addEventListener('click', enterParentsMode);
+    $('#btn-save-pin').addEventListener('click', savePin);
+    $$('#pin-modal [data-close-pin]').forEach(function (n) {
+      n.addEventListener('click', closePinModal);
+    });
+    $('#pin-form').addEventListener('submit', submitPin);
 
     // Register the service worker so the app opens without internet.
     // Needs https (or localhost); silently skipped on file:// .
